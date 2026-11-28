@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.4.5**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, favorites, and a customizable UI.
+Chrome extension (Manifest V3, **v3.4.6**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, favorites, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -95,24 +95,29 @@ Google-Sheets-Tab-Finder/
 └── README.md
 ```
 
-## Storage Keys
+## Storage
 
-The extension prefers `chrome.storage.local` and migrates leftover page `localStorage` keys once:
-- `gstf:hiddenTabs:{spreadsheetId}`: hidden tab names for one spreadsheet. Unscoped `hiddenTabs` migrates to the first spreadsheet that reads it, then is removed.
-- `gstf:historyTabs:{spreadsheetId}`: recent tab names for one spreadsheet, max 10.
-- `gstf:favoriteTabs:{spreadsheetId}`: favorited tab names for one spreadsheet.
-- `eaglexBtnVisible`: floating button visibility.
-- `popupThemeMode`: `auto | light | dark`.
-- `popupFontScale`: `0.9 | 1 | 1.1 | 1.2 | 1.3`.
+Source of truth is `chrome.storage.local` (Manifest V3 `storage` permission). On boot, `hydrateExtensionStorage()` loads all keys into an in-memory cache, then migrates leftover page `localStorage` keys once and removes them from the page.
 
-Published spreadsheet URLs (`/spreadsheets/d/e/{id}`) use a distinct storage id so they do not collide with id `e`.
+Tab lists are scoped per spreadsheet. UI prefs are global across Sheets:
+
+| Key | Scope | Purpose |
+|-----|--------|---------|
+| `gstf:hiddenTabs:{spreadsheetId}` | Per spreadsheet | Hidden tab names. Unscoped `hiddenTabs` migrates to the first spreadsheet that reads it, then is removed. |
+| `gstf:historyTabs:{spreadsheetId}` | Per spreadsheet | Recent tab names (max 10). |
+| `gstf:favoriteTabs:{spreadsheetId}` | Per spreadsheet | Favorited tab names. |
+| `eaglexBtnVisible` | Global | Floating button visibility (`"true"` / `"false"`). |
+| `popupThemeMode` | Global | `auto` \| `light` \| `dark`. |
+| `popupFontScale` | Global | `0.9` \| `1` \| `1.1` \| `1.2` \| `1.3`. |
+
+Published spreadsheet URLs (`/spreadsheets/d/e/{id}`) use a distinct storage id so they do not collide with id `e`. Node tests without `chrome` fall back to `localStorage` only.
 
 ## Permissions
 
 - Host permission: `https://docs.google.com/spreadsheets/*`
   - Required to run content scripts inside Google Sheets.
 - `storage`
-  - Required to keep hide/favorite/history/prefs in `chrome.storage.local` instead of page `localStorage`.
+  - Required for `chrome.storage.local` (hide / favorite / history / prefs).
 
 ## Browser Support
 
