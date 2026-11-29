@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.4.7**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, favorites, and a customizable UI.
+Chrome extension (Manifest V3, **v3.4.8**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, favorites, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -39,7 +39,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 - Font size presets: Small (90%), Default (100%), Medium (110%), Large (120%), XL (130%).
 - Show/hide floating `All Tabs` button (label uses `Cmd + S` on macOS).
 - Popup footer shows the installed extension version.
-- Sheet scrollbars use a green thumb (`#00FF7F`).
+- Popup scrollbars use a green thumb (`#00FF7F`); Google Sheets scrollbars are left unchanged.
 
 ### Shortcuts
 - `Ctrl + S` / `Cmd + S`: open popup (plain chord only; Shift/Alt modifiers are ignored).
@@ -90,7 +90,7 @@ Google-Sheets-Tab-Finder/
 │   │   ├── popup.html
 │   │   └── storage.js           # chrome.storage.local + legacy migrate
 │   ├── styles/
-│   │   ├── popup.css            # Popup UI, themes, font scaling, scrollbars
+│   │   ├── popup.css            # Popup UI, themes, font scaling, scoped scrollbars
 │   │   └── button.css           # Floating button styles
 │   └── utils/
 │       ├── constants.js

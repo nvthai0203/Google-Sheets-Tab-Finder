@@ -1,6 +1,6 @@
 # Project Structure
 
-Version: **3.4.7** (see `manifest.json`).
+Version: **3.4.8** (see `manifest.json`).
 
 ## Directory layout
 
@@ -16,7 +16,7 @@ Google-Sheets-Tab-Finder/
 │   │   ├── popup.html
 │   │   └── storage.js        # chrome.storage.local + in-memory cache + legacy migrate
 │   ├── styles/
-│   │   ├── popup.css         # Popup UI, themes, font scaling, scrollbars
+│   │   ├── popup.css         # Popup UI, themes, font scaling, scrollbars scoped to #sheetTabPopup
 │   │   └── button.css        # Floating button styles
 │   └── utils/
 │       ├── constants.js
