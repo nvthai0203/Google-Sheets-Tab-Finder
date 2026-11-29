@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.4.8**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, favorites, and a customizable UI.
+Chrome extension (Manifest V3, **v3.5.0**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -21,9 +21,8 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 - Undo bar for bulk actions (restore previous hidden state).
 - Real-time stats: total, hidden, visible.
 
-### Favorites and Filters
-- Mark/unmark favorites with star button.
-- Quick filters: `All`, `Visible`, `Hidden`, `Favorite`.
+### Filters
+- Quick filters: `All`, `Visible`, `Hidden`.
 - Quick filter combines with search query; filter and sort reapply when the popup reopens.
 
 ### Sorting and History
@@ -72,9 +71,9 @@ Node unit tests still `require` the individual source modules; they do not load 
 ### Daily Workflow
 1. Open popup.
 2. Search tab name.
-3. (Optional) apply quick filter (`All`, `Visible`, `Hidden`, `Favorite`).
+3. (Optional) apply quick filter (`All`, `Visible`, `Hidden`).
 4. Navigate with keyboard or click to switch.
-5. Use favorites and hide/show to keep the list focused.
+5. Use hide/show to keep the list focused.
 
 ## Project Structure
 
@@ -116,7 +115,6 @@ Tab lists are scoped per spreadsheet. UI prefs are global across Sheets:
 |-----|--------|---------|
 | `gstf:hiddenTabs:{spreadsheetId}` | Per spreadsheet | Hidden tab names. Unscoped `hiddenTabs` migrates to the first spreadsheet that reads it, then is removed. |
 | `gstf:historyTabs:{spreadsheetId}` | Per spreadsheet | Recent tab names (max 10). |
-| `gstf:favoriteTabs:{spreadsheetId}` | Per spreadsheet | Favorited tab names. |
 | `eaglexBtnVisible` | Global | Floating button visibility (`"true"` / `"false"`). |
 | `popupThemeMode` | Global | `auto` \| `light` \| `dark`. |
 | `popupFontScale` | Global | `0.9` \| `1` \| `1.1` \| `1.2` \| `1.3`. |
@@ -128,7 +126,7 @@ Published spreadsheet URLs (`/spreadsheets/d/e/{id}`) use a distinct storage id 
 - Host permission: `https://docs.google.com/spreadsheets/*`
   - Required to run content scripts inside Google Sheets.
 - `storage`
-  - Required for `chrome.storage.local` (hide / favorite / history / prefs).
+  - Required for `chrome.storage.local` (hide / history / prefs).
 
 ## Browser Support
 

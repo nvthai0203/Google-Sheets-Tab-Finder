@@ -282,7 +282,6 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     isHidden = false,
     isActive = false,
     color = "black",
-    isFavorite = false,
     missingFromBar = false
   } = options;
 
@@ -299,12 +298,6 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     li.title = tabText;
   }
 
-  const favoriteBtn = document.createElement("button");
-  favoriteBtn.className = isFavorite ? "favorite-btn is-favorite" : "favorite-btn";
-  favoriteBtn.title = "Toggle favorite";
-  favoriteBtn.setAttribute("aria-label", "Toggle favorite");
-  favoriteBtn.textContent = "★";
-
   const colorDot = document.createElement("span");
   colorDot.className = "tab-color-dot";
   colorDot.textContent = "●";
@@ -315,20 +308,15 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   nameEl.textContent = tabText;
   nameEl.style.color = textColor;
 
-  li.append(favoriteBtn, colorDot, nameEl);
+  li.append(colorDot, nameEl);
   li.classList.add("tab-item");
   li.dataset.isHidden = isHidden ? "true" : "false";
-  li.dataset.isFavorite = isFavorite ? "true" : "false";
   li.dataset.tabName = tabText;
   li.dataset.tabIndex = String(index);
   li.dataset.tabColor = color;
   if (missingFromBar) li.dataset.missingFromBar = "true";
 
-  li.addEventListener("click", (e) => {
-    if (e.target.classList.contains("favorite-btn")) {
-      return;
-    }
-
+  li.addEventListener("click", () => {
     const elTab = tab || findSheetTabByName(tabText);
     if (elTab) {
       activateSheetTab(elTab, tabText, popup);
@@ -340,14 +328,6 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     updateListItemHiddenState(li, false);
     refreshTabListView(popup);
     updateStats?.();
-  });
-
-  favoriteBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const favorite = toggleFavoriteTab(tabText);
-    li.dataset.isFavorite = favorite ? "true" : "false";
-    favoriteBtn.classList.toggle("is-favorite", favorite);
-    refreshTabListView(popup);
   });
 
   if (isActive) {
@@ -364,7 +344,6 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
     ? reconcileHiddenTabsWithDom()
     : getHiddenTabs();
   const hiddenSet = new Set(hiddenTabs);
-  const favoriteTabs = new Set(getFavoriteTabs());
   applyHiddenTabsFromStorage();
 
   const renderedNames = new Set();
@@ -387,8 +366,7 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       index,
       isHidden: hiddenSet.has(tabText) || isExtensionHiddenTabElement(tab),
       isActive: tab.classList.contains("docs-sheet-active-tab"),
-      color,
-      isFavorite: favoriteTabs.has(tabText)
+      color
     });
   });
 
@@ -399,7 +377,6 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       tabText,
       index: renderedNames.size,
       isHidden: true,
-      isFavorite: favoriteTabs.has(tabText),
       missingFromBar: true
     });
     renderedNames.add(tabText);

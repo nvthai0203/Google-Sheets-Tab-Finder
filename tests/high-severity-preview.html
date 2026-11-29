@@ -45,19 +45,16 @@
     setPath("SHEET_A");
     setHiddenTabs(["Payroll"]);
     addToHistory("Sales Q1");
-    setFavoriteTabs(["Inventory"]);
 
     const afterA = {
       hidden: getHiddenTabs(),
       history: getHistoryTabs(),
-      favorites: getFavoriteTabs(),
     };
 
     setPath("SHEET_B");
     const onB = {
       hidden: getHiddenTabs(),
       history: getHistoryTabs(),
-      favorites: getFavoriteTabs(),
     };
     setHiddenTabs(["Marketing Plan"]);
 
@@ -65,12 +62,11 @@
     const backToA = {
       hidden: getHiddenTabs(),
       history: getHistoryTabs(),
-      favorites: getFavoriteTabs(),
     };
 
     const checks = [
-      ["Sheet A stores Payroll / Sales Q1 / Inventory", afterA.hidden[0] === "Payroll" && afterA.history[0] === "Sales Q1" && afterA.favorites[0] === "Inventory"],
-      ["Sheet B does not inherit Sheet A state", onB.hidden.length === 0 && onB.history.length === 0 && onB.favorites.length === 0],
+      ["Sheet A stores Payroll / Sales Q1", afterA.hidden[0] === "Payroll" && afterA.history[0] === "Sales Q1"],
+      ["Sheet B does not inherit Sheet A state", onB.hidden.length === 0 && onB.history.length === 0],
       ["Returning to Sheet A keeps its history", backToA.history[0] === "Sales Q1"],
     ];
 

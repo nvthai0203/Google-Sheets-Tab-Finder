@@ -41,12 +41,10 @@ function isBlankSearchQuery(query) {
 
 function passesQuickFilter(li, quickFilter = "all") {
     const isHidden = li.dataset?.isHidden === "true";
-    const isFavorite = li.dataset?.isFavorite === "true";
     return (
         quickFilter === "all" ||
         (quickFilter === "visible" && !isHidden) ||
-        (quickFilter === "hidden" && isHidden) ||
-        (quickFilter === "favorite" && isFavorite)
+        (quickFilter === "hidden" && isHidden)
     );
 }
 
