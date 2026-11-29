@@ -87,8 +87,24 @@ function migratePageLocalStorage() {
     });
 }
 
+/**
+ * Drop leftover favorite keys from older builds (feature removed).
+ */
+function purgeRemovedFavoriteKeys() {
+    const legacyKey = "favoriteTabs";
+    const scopedPrefix = `${CONFIG.STORAGE_PREFIX}:${legacyKey}:`;
+    storageRemoveItem(legacyKey);
+    listStorageKeys().forEach((key) => {
+        if (key.startsWith(scopedPrefix)) {
+            storageRemoveItem(key);
+        }
+    });
+}
+
 function hydrateExtensionStorage() {
     if (!isChromeStorageAvailable()) {
+        migratePageLocalStorage();
+        purgeRemovedFavoriteKeys();
         return Promise.resolve();
     }
 
@@ -103,6 +119,7 @@ function hydrateExtensionStorage() {
                 }
             });
             migratePageLocalStorage();
+            purgeRemovedFavoriteKeys();
             resolve();
         });
     });
@@ -239,25 +256,6 @@ function setButtonVisible(visible) {
     storageSetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE, String(visible));
 }
 
-function getFavoriteTabs() {
-    return getScopedTabNames(CONFIG.STORAGE_KEYS.FAVORITE_TABS);
-}
-
-function setFavoriteTabs(tabs) {
-    setScopedTabNames(CONFIG.STORAGE_KEYS.FAVORITE_TABS, tabs);
-}
-
-function toggleFavoriteTab(tabName) {
-    const favorites = new Set(getFavoriteTabs());
-    if (favorites.has(tabName)) {
-        favorites.delete(tabName);
-    } else {
-        favorites.add(tabName);
-    }
-    setFavoriteTabs([...favorites]);
-    return favorites.has(tabName);
-}
-
 function getThemeMode() {
     const raw = storageGetItem(CONFIG.STORAGE_KEYS.POPUP_THEME_MODE) || "auto";
     return CONFIG.THEME_MODES.includes(raw) ? raw : "auto";
@@ -294,6 +292,7 @@ if (typeof module !== "undefined" && module.exports) {
         storageRemoveItem,
         hydrateExtensionStorage,
         migratePageLocalStorage,
+        purgeRemovedFavoriteKeys,
         getHiddenTabs,
         setHiddenTabs,
         hideTab,
@@ -303,9 +302,6 @@ if (typeof module !== "undefined" && module.exports) {
         clearHistory,
         isButtonVisible,
         setButtonVisible,
-        getFavoriteTabs,
-        setFavoriteTabs,
-        toggleFavoriteTab,
         getThemeMode,
         setThemeMode,
         getPopupFontScale,

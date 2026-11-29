@@ -77,13 +77,12 @@ function fakeClassList() {
   };
 }
 
-function fakeLi({ name, hidden = false, favorite = false, index = 0, color = "black" }) {
+function fakeLi({ name, hidden = false, index = 0, color = "black" }) {
   return {
     id: "",
     dataset: {
       tabName: name,
       isHidden: hidden ? "true" : "false",
-      isFavorite: favorite ? "true" : "false",
       tabIndex: String(index),
       tabColor: color,
     },
@@ -150,18 +149,21 @@ function testNormalizeAndScoreMatch() {
 function testWhitespaceQueryKeepsAllFilterHits() {
   const { search } = loadCore();
   const items = [
-    fakeLi({ name: "Sales", hidden: false, favorite: true, index: 0 }),
-    fakeLi({ name: "Hidden", hidden: true, favorite: false, index: 1 }),
-    fakeLi({ name: "Notes", hidden: false, favorite: false, index: 2 }),
+    fakeLi({ name: "Sales", hidden: false, index: 0 }),
+    fakeLi({ name: "Hidden", hidden: true, index: 1 }),
+    fakeLi({ name: "Notes", hidden: false, index: 2 }),
   ];
 
   const allHits = search.filterAndSortTabs("   ", items, { quickFilter: "all" });
   assert.strictEqual(allHits.length, 3);
   assert.ok(items.every((li) => li.style.display === "block"));
 
-  const favoriteHits = search.filterAndSortTabs("", items, { quickFilter: "favorite" });
-  assert.strictEqual(favoriteHits.length, 1);
-  assert.strictEqual(favoriteHits[0].li.dataset.tabName, "Sales");
+  const visibleHits = search.filterAndSortTabs("", items, { quickFilter: "visible" });
+  assert.strictEqual(visibleHits.length, 2);
+  assert.deepStrictEqual(
+    visibleHits.map((hit) => hit.li.dataset.tabName),
+    ["Sales", "Notes"]
+  );
   assert.strictEqual(items[1].style.display, "none");
 }
 

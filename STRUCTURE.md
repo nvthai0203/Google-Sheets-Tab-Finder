@@ -1,6 +1,6 @@
 # Project Structure
 
-Version: **3.4.8** (see `manifest.json`).
+Version: **3.5.0** (see `manifest.json`).
 
 ## Directory layout
 
@@ -65,8 +65,9 @@ Edit the modules under `src/utils/` and `src/content/` (not the bundle). Node te
 - **Primary:** `chrome.storage.local` (requires the `storage` permission).
 - **Runtime:** synchronous in-memory `Map` (`extensionStorageCache`) so content-script reads stay sync.
 - **Boot:** `hydrateExtensionStorage()` loads chrome keys into the cache, then `migratePageLocalStorage()` copies known/`gstf:*` keys from page `localStorage` once and deletes them from the page.
-- **Scoped keys:** `gstf:{baseKey}:{spreadsheetId}` for `hiddenTabs`, `historyTabs`, `favoriteTabs`.
-- **Legacy:** unscoped `hiddenTabs` / `historyTabs` / `favoriteTabs` migrate to the first spreadsheet that reads them, then are removed.
+- **Scoped keys:** `gstf:{baseKey}:{spreadsheetId}` for `hiddenTabs`, `historyTabs`.
+- **Legacy:** unscoped `hiddenTabs` / `historyTabs` migrate to the first spreadsheet that reads them, then are removed.
+- **Removed data:** leftover `favoriteTabs` / `gstf:favoriteTabs:*` keys are purged on hydrate.
 - **Global prefs:** `eaglexBtnVisible`, `popupThemeMode`, `popupFontScale`.
 - **Tests:** without `chrome`, the same API writes through to `localStorage`.
 

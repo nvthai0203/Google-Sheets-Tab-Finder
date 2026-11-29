@@ -56,12 +56,10 @@ function testStorageIsScopedPerSpreadsheet() {
   const sheetA = loadStorageForSheet("/spreadsheets/d/SHEET_A/edit", shared);
   sheetA.setHiddenTabs(["Payroll"]);
   sheetA.addToHistory("Sales Q1");
-  sheetA.setFavoriteTabs(["Inventory"]);
 
   const sheetB = loadStorageForSheet("/spreadsheets/d/SHEET_B/edit", shared);
   assert.deepStrictEqual(sheetB.getHiddenTabs(), []);
   assert.deepStrictEqual(sheetB.getHistoryTabs(), []);
-  assert.deepStrictEqual(sheetB.getFavoriteTabs(), []);
 
   sheetB.setHiddenTabs(["Marketing Plan"]);
   assert.deepStrictEqual(sheetB.getHiddenTabs(), ["Marketing Plan"]);
@@ -69,7 +67,6 @@ function testStorageIsScopedPerSpreadsheet() {
   const sheetAAgain = loadStorageForSheet("/spreadsheets/d/SHEET_A/edit", shared);
   assert.deepStrictEqual(sheetAAgain.getHiddenTabs(), ["Payroll"]);
   assert.deepStrictEqual(sheetAAgain.getHistoryTabs(), ["Sales Q1"]);
-  assert.deepStrictEqual(sheetAAgain.getFavoriteTabs(), ["Inventory"]);
 
   const sheetBAgain = loadStorageForSheet("/spreadsheets/d/SHEET_B/edit", shared);
   assert.deepStrictEqual(sheetBAgain.getHiddenTabs(), ["Marketing Plan"]);
@@ -79,15 +76,12 @@ function testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty() {
   const shared = createMemoryStorage();
   shared.setItem("hiddenTabs", JSON.stringify(["Legacy Hidden"]));
   shared.setItem("historyTabs", JSON.stringify(["Legacy History"]));
-  shared.setItem("favoriteTabs", JSON.stringify(["Legacy Fav"]));
 
   const storage = loadStorageForSheet("/spreadsheets/d/SHEET_A/edit", shared);
   assert.deepStrictEqual(storage.getHiddenTabs(), ["Legacy Hidden"]);
   assert.deepStrictEqual(storage.getHistoryTabs(), ["Legacy History"]);
-  assert.deepStrictEqual(storage.getFavoriteTabs(), ["Legacy Fav"]);
   assert.strictEqual(shared.getItem("hiddenTabs"), null);
   assert.strictEqual(shared.getItem("historyTabs"), null);
-  assert.strictEqual(shared.getItem("favoriteTabs"), null);
 
   storage.setHiddenTabs(["Scoped Hidden"]);
   assert.deepStrictEqual(storage.getHiddenTabs(), ["Scoped Hidden"]);
@@ -95,7 +89,19 @@ function testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty() {
   const sheetB = loadStorageForSheet("/spreadsheets/d/SHEET_B/edit", shared);
   assert.deepStrictEqual(sheetB.getHiddenTabs(), []);
   assert.deepStrictEqual(sheetB.getHistoryTabs(), []);
-  assert.deepStrictEqual(sheetB.getFavoriteTabs(), []);
+}
+
+function testPurgeRemovesLeftoverFavoriteKeys() {
+  const shared = createMemoryStorage();
+  shared.setItem("favoriteTabs", JSON.stringify(["Legacy Fav"]));
+  shared.setItem("gstf:favoriteTabs:SHEET_A", JSON.stringify(["Scoped Fav"]));
+
+  const storage = loadStorageForSheet("/spreadsheets/d/SHEET_A/edit", shared);
+  storage.purgeRemovedFavoriteKeys();
+
+  assert.strictEqual(shared.getItem("favoriteTabs"), null);
+  assert.strictEqual(shared.getItem("gstf:favoriteTabs:SHEET_A"), null);
+  assert.strictEqual(typeof storage.getFavoriteTabs, "undefined");
 }
 
 function testLeftoverLegacyIgnoredWhenAnyScopedExists() {
@@ -138,6 +144,7 @@ function testClearHistoryDoesNotRestoreLegacy() {
 testSpreadsheetIdParsing();
 testStorageIsScopedPerSpreadsheet();
 testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty();
+testPurgeRemovesLeftoverFavoriteKeys();
 testLeftoverLegacyIgnoredWhenAnyScopedExists();
 testCorruptJsonDoesNotThrow();
 testHistorySurvivesReloadWithoutClear();

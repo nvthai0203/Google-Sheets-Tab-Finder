@@ -5,7 +5,6 @@ const CONFIG = {
         HIDDEN_TABS: 'hiddenTabs',
         HISTORY_TABS: 'historyTabs',
         BUTTON_VISIBLE: 'eaglexBtnVisible',
-        FAVORITE_TABS: 'favoriteTabs',
         POPUP_THEME_MODE: 'popupThemeMode',
         POPUP_FONT_SCALE: 'popupFontScale'
     },

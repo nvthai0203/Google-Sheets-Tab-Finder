@@ -14,7 +14,6 @@ const CONFIG = {
         HIDDEN_TABS: 'hiddenTabs',
         HISTORY_TABS: 'historyTabs',
         BUTTON_VISIBLE: 'eaglexBtnVisible',
-        FAVORITE_TABS: 'favoriteTabs',
         POPUP_THEME_MODE: 'popupThemeMode',
         POPUP_FONT_SCALE: 'popupFontScale'
     },
@@ -505,12 +504,10 @@ function isBlankSearchQuery(query) {
 
 function passesQuickFilter(li, quickFilter = "all") {
     const isHidden = li.dataset?.isHidden === "true";
-    const isFavorite = li.dataset?.isFavorite === "true";
     return (
         quickFilter === "all" ||
         (quickFilter === "visible" && !isHidden) ||
-        (quickFilter === "hidden" && isHidden) ||
-        (quickFilter === "favorite" && isFavorite)
+        (quickFilter === "hidden" && isHidden)
     );
 }
 
@@ -653,8 +650,24 @@ function migratePageLocalStorage() {
     });
 }
 
+/**
+ * Drop leftover favorite keys from older builds (feature removed).
+ */
+function purgeRemovedFavoriteKeys() {
+    const legacyKey = "favoriteTabs";
+    const scopedPrefix = `${CONFIG.STORAGE_PREFIX}:${legacyKey}:`;
+    storageRemoveItem(legacyKey);
+    listStorageKeys().forEach((key) => {
+        if (key.startsWith(scopedPrefix)) {
+            storageRemoveItem(key);
+        }
+    });
+}
+
 function hydrateExtensionStorage() {
     if (!isChromeStorageAvailable()) {
+        migratePageLocalStorage();
+        purgeRemovedFavoriteKeys();
         return Promise.resolve();
     }
 
@@ -669,6 +682,7 @@ function hydrateExtensionStorage() {
                 }
             });
             migratePageLocalStorage();
+            purgeRemovedFavoriteKeys();
             resolve();
         });
     });
@@ -805,25 +819,6 @@ function setButtonVisible(visible) {
     storageSetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE, String(visible));
 }
 
-function getFavoriteTabs() {
-    return getScopedTabNames(CONFIG.STORAGE_KEYS.FAVORITE_TABS);
-}
-
-function setFavoriteTabs(tabs) {
-    setScopedTabNames(CONFIG.STORAGE_KEYS.FAVORITE_TABS, tabs);
-}
-
-function toggleFavoriteTab(tabName) {
-    const favorites = new Set(getFavoriteTabs());
-    if (favorites.has(tabName)) {
-        favorites.delete(tabName);
-    } else {
-        favorites.add(tabName);
-    }
-    setFavoriteTabs([...favorites]);
-    return favorites.has(tabName);
-}
-
 function getThemeMode() {
     const raw = storageGetItem(CONFIG.STORAGE_KEYS.POPUP_THEME_MODE) || "auto";
     return CONFIG.THEME_MODES.includes(raw) ? raw : "auto";
@@ -860,6 +855,7 @@ if (typeof module !== "undefined" && module.exports) {
         storageRemoveItem,
         hydrateExtensionStorage,
         migratePageLocalStorage,
+        purgeRemovedFavoriteKeys,
         getHiddenTabs,
         setHiddenTabs,
         hideTab,
@@ -869,9 +865,6 @@ if (typeof module !== "undefined" && module.exports) {
         clearHistory,
         isButtonVisible,
         setButtonVisible,
-        getFavoriteTabs,
-        setFavoriteTabs,
-        toggleFavoriteTab,
         getThemeMode,
         setThemeMode,
         getPopupFontScale,
@@ -1525,7 +1518,6 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     isHidden = false,
     isActive = false,
     color = "black",
-    isFavorite = false,
     missingFromBar = false
   } = options;
 
@@ -1542,12 +1534,6 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     li.title = tabText;
   }
 
-  const favoriteBtn = document.createElement("button");
-  favoriteBtn.className = isFavorite ? "favorite-btn is-favorite" : "favorite-btn";
-  favoriteBtn.title = "Toggle favorite";
-  favoriteBtn.setAttribute("aria-label", "Toggle favorite");
-  favoriteBtn.textContent = "★";
-
   const colorDot = document.createElement("span");
   colorDot.className = "tab-color-dot";
   colorDot.textContent = "●";
@@ -1558,20 +1544,15 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   nameEl.textContent = tabText;
   nameEl.style.color = textColor;
 
-  li.append(favoriteBtn, colorDot, nameEl);
+  li.append(colorDot, nameEl);
   li.classList.add("tab-item");
   li.dataset.isHidden = isHidden ? "true" : "false";
-  li.dataset.isFavorite = isFavorite ? "true" : "false";
   li.dataset.tabName = tabText;
   li.dataset.tabIndex = String(index);
   li.dataset.tabColor = color;
   if (missingFromBar) li.dataset.missingFromBar = "true";
 
-  li.addEventListener("click", (e) => {
-    if (e.target.classList.contains("favorite-btn")) {
-      return;
-    }
-
+  li.addEventListener("click", () => {
     const elTab = tab || findSheetTabByName(tabText);
     if (elTab) {
       activateSheetTab(elTab, tabText, popup);
@@ -1583,14 +1564,6 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     updateListItemHiddenState(li, false);
     refreshTabListView(popup);
     updateStats?.();
-  });
-
-  favoriteBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const favorite = toggleFavoriteTab(tabText);
-    li.dataset.isFavorite = favorite ? "true" : "false";
-    favoriteBtn.classList.toggle("is-favorite", favorite);
-    refreshTabListView(popup);
   });
 
   if (isActive) {
@@ -1607,7 +1580,6 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
     ? reconcileHiddenTabsWithDom()
     : getHiddenTabs();
   const hiddenSet = new Set(hiddenTabs);
-  const favoriteTabs = new Set(getFavoriteTabs());
   applyHiddenTabsFromStorage();
 
   const renderedNames = new Set();
@@ -1630,8 +1602,7 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       index,
       isHidden: hiddenSet.has(tabText) || isExtensionHiddenTabElement(tab),
       isActive: tab.classList.contains("docs-sheet-active-tab"),
-      color,
-      isFavorite: favoriteTabs.has(tabText)
+      color
     });
   });
 
@@ -1642,7 +1613,6 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       tabText,
       index: renderedNames.size,
       isHidden: true,
-      isFavorite: favoriteTabs.has(tabText),
       missingFromBar: true
     });
     renderedNames.add(tabText);
