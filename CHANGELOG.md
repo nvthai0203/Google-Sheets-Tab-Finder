@@ -5,6 +5,11 @@ All notable changes to the Google Sheets Tab Finder extension will be documented
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.7] - 2026-11-29
+
+### Changed
+- Content scripts ship as one generated IIFE (`src/content/content.bundle.js`) so helpers and popup APIs stay off the content-script global scope; rebuild with `node scripts/build-content.js`
+
 ## [3.4.6] - 2026-11-13
 
 ### Fixed
