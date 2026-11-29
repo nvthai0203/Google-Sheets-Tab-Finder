@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.4.6**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, favorites, and a customizable UI.
+Chrome extension (Manifest V3, **v3.4.7**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, favorites, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -54,6 +54,14 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 4. Click **Load unpacked**.
 5. Select the project folder.
 
+The shipped content script is the committed IIFE bundle `src/content/content.bundle.js`. After editing any file under `src/utils/` or `src/content/*.js` (except the bundle), rebuild before reloading the extension:
+
+```bash
+node scripts/build-content.js
+```
+
+Node unit tests still `require` the individual source modules; they do not load the bundle.
+
 ## Usage
 
 ### Open Popup
@@ -74,6 +82,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 Google-Sheets-Tab-Finder/
 ├── src/
 │   ├── content/
+│   │   ├── content.bundle.js    # GENERATED IIFE — only JS file injected by manifest
 │   │   ├── main.js              # Entry point, floating button, shortcuts
 │   │   ├── popup-ui.js          # Popup shell, theme/font, version, All Sheets hook
 │   │   ├── popup-events.js      # Search, filters, settings handlers
@@ -87,6 +96,8 @@ Google-Sheets-Tab-Finder/
 │       ├── constants.js
 │       ├── helpers.js
 │       └── search.js
+├── scripts/
+│   └── build-content.js         # Concatenate sources into content.bundle.js
 ├── icons/
 ├── tests/
 ├── manifest.json

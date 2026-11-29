@@ -1,6 +1,6 @@
 # Project Structure
 
-Version: **3.4.6** (see `manifest.json`).
+Version: **3.4.7** (see `manifest.json`).
 
 ## Directory layout
 
@@ -8,6 +8,7 @@ Version: **3.4.6** (see `manifest.json`).
 Google-Sheets-Tab-Finder/
 ├── src/
 │   ├── content/
+│   │   ├── content.bundle.js # GENERATED IIFE (manifest injects only this JS file)
 │   │   ├── main.js           # Entry: hydrate, floating button, shortcuts, init
 │   │   ├── popup-ui.js       # Popup shell, toggle, theme/font, version, All Sheets hook
 │   │   ├── popup-events.js   # Search, filters, settings handlers
@@ -21,6 +22,8 @@ Google-Sheets-Tab-Finder/
 │       ├── constants.js
 │       ├── helpers.js
 │       └── search.js
+├── scripts/
+│   └── build-content.js      # Builds content.bundle.js
 ├── icons/
 ├── tests/
 ├── manifest.json
@@ -30,7 +33,23 @@ Google-Sheets-Tab-Finder/
 └── README.md
 ```
 
-## Script load order (manifest.json)
+## Content script packaging
+
+Chrome already runs content scripts in an **isolated world** (page JS cannot see our variables). Loading eight separate top-level files still put many identifiers (`CONFIG`, `toggleSheetTabsPopup`, …) on that content-script global scope.
+
+`manifest.json` now injects a single generated file:
+
+- `src/content/content.bundle.js` — all sources concatenated inside `(function (window, document) { ... })(window, document);`
+
+Rebuild after editing source modules:
+
+```bash
+node scripts/build-content.js
+```
+
+Edit the modules under `src/utils/` and `src/content/` (not the bundle). Node tests continue to `require` those modules directly.
+
+### Source order inside the bundle
 
 1. `constants.js`
 2. `helpers.js`
@@ -55,6 +74,7 @@ Google-Sheets-Tab-Finder/
 
 | File | Responsibility |
 |------|----------------|
+| `content.bundle.js` | Generated IIFE shipped to Sheets via the manifest |
 | `main.js` | `hydrateExtensionStorage`, `addPopupButton`, Ctrl/Cmd+S shortcut, delayed Sheets init |
 | `popup-ui.js` | Create/toggle popup, load HTML, theme/font, version, All Sheets hook |
 | `popup-events.js` | Theme, font, close, search, keyboard nav, quick filters |
@@ -62,3 +82,4 @@ Google-Sheets-Tab-Finder/
 | `storage.js` | `chrome.storage.local` + cache; scoped tab lists; UI prefs |
 | `helpers.js` | DOM utilities, hidden-tab apply/watch, shortcuts, spreadsheet id |
 | `search.js` | Fuzzy scoring and quick-filter list refresh |
+| `build-content.js` | Concatenate sources into `content.bundle.js` |
