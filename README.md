@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.5.0**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
+Chrome extension (Manifest V3, **v3.5.1**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -66,7 +66,7 @@ Node unit tests still `require` the individual source modules; they do not load 
 ### Open Popup
 - Press `Ctrl + S` / `Cmd + S`.
 - Click the floating `All Tabs` button.
-- Click Google Sheets’ **All Sheets** button (extension hooks it; works across several UI locales).
+- Click Google Sheets’ **All Sheets** button (extension hooks it; works across several UI locales). The search field takes focus.
 
 ### Daily Workflow
 1. Open popup.
