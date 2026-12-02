@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.5.2**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
+Chrome extension (Manifest V3, **v3.5.3**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 

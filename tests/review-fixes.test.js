@@ -862,8 +862,8 @@ testAddPopupButtonReappliesVisibilityAfterHydrate();
 testFloatingButtonToggleBindsWithoutExistingButton();
 testPopupVersionUsesManifest();
 
-function pressEvent(type, button = 0) {
-  const state = { type, button, prevented: false, stopped: false, stoppedImmediate: false };
+function pressEvent(type, button = 0, detail = type === "click" ? 1 : 0) {
+  const state = { type, button, detail, prevented: false, stopped: false, stoppedImmediate: false };
   state.preventDefault = () => {
     state.prevented = true;
   };
@@ -956,12 +956,20 @@ function testAllSheetsPressKeepsSearchFocus() {
   assert.strictEqual(rightClick.prevented, false);
   assert.strictEqual(populates, 0);
 
+  const keyboardOpen = pressEvent("click", 0, 0);
+  button.listeners.click.fn(keyboardOpen);
+  assert.strictEqual(populates, 1, "keyboard activation opens the popup");
+  assert.strictEqual(popup.style.display, "block");
+  button.listeners.click.fn(pressEvent("click", 0, 0));
+  assert.strictEqual(popup.style.display, "none");
+  assert.strictEqual(populates, 1);
+
   const pointerDown = pressEvent("pointerdown");
   button.listeners.pointerdown.fn(pointerDown);
   assert.strictEqual(pointerDown.prevented, true);
   assert.strictEqual(pointerDown.stopped, true);
   assert.strictEqual(pointerDown.stoppedImmediate, true);
-  assert.strictEqual(populates, 1);
+  assert.strictEqual(populates, 2);
   assert.strictEqual(popup.style.display, "block");
 
   const mouseDown = pressEvent("mousedown");
@@ -970,7 +978,7 @@ function testAllSheetsPressKeepsSearchFocus() {
   button.listeners.click.fn(click);
   assert.strictEqual(mouseDown.stoppedImmediate, true);
   assert.strictEqual(click.stoppedImmediate, true);
-  assert.strictEqual(populates, 1, "one All Sheets click must not toggle the popup closed");
+  assert.strictEqual(populates, 2, "one All Sheets click must not toggle the popup closed");
 
   doc.activeElement = closeBtn;
   const focusBeforeInside = input.focusCount;
@@ -984,15 +992,12 @@ function testAllSheetsPressKeepsSearchFocus() {
     setTimeout(() => {
       assert.strictEqual(input.focusCount, focusBeforeInside + 1);
       assert.strictEqual(doc.activeElement, input);
+      const lateClick = pressEvent("click");
+      button.listeners.click.fn(lateClick);
+      assert.strictEqual(popup.style.display, "block");
+      assert.strictEqual(populates, 2, "the click after pointerdown must not close the popup");
       ui.stopHoldingSearchInputFocus();
       assert.strictEqual(focusListeners.length, 0);
-
-      popup.style.display = "none";
-      populates = 0;
-      const keyboardClick = pressEvent("click");
-      button.listeners.click.fn(keyboardClick);
-      assert.strictEqual(populates, 1, "keyboard activation still opens the popup");
-      ui.stopHoldingSearchInputFocus();
       resolve();
     }, 20);
   });
