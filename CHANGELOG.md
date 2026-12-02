@@ -5,6 +5,12 @@ All notable changes to the Google Sheets Tab Finder extension will be documented
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.2] - 2026-12-02
+
+### Fixed
+- The sheet tab bar always keeps at least one visible tab. If stored hidden names cover every tab, the active sheet (or the first tab) is shown again and removed from storage.
+- Hide Visible does nothing when the active sheet cannot be detected, instead of hiding every tab.
+
 ## [3.5.1] - 2026-12-02
 
 ### Fixed
