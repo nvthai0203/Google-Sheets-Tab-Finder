@@ -344,10 +344,13 @@ function testShowAllClearsDisplayAndStatsCountStorageOnly() {
 
   storage.setHiddenTabs(["Alpha", "Beta"]);
   helpers.applyHiddenTabsNow();
-  assert.strictEqual(alpha.style.display, "none");
+  // The bar must keep one tab. With no active sheet, the first name stays visible.
+  assert.strictEqual(alpha.style.display, "");
   assert.strictEqual(beta.style.display, "none");
-  assert.strictEqual(helpers.getActualHiddenCount(), 2);
+  assert.deepStrictEqual(storage.getHiddenTabs(), ["Beta"]);
 
+  alpha.style.display = "none";
+  beta.style.display = "none";
   storage.setHiddenTabs([]);
   // Hide-only apply must not wipe leftover display:none when storage is empty.
   helpers.applyHiddenTabsNow();
@@ -713,6 +716,126 @@ function testChromeStorageHydrateRemovesPageKeys() {
   });
 }
 
+function sheetDocument(tabs, listItems = []) {
+  global.document = {
+    querySelectorAll(sel) {
+      if (sel === CONFIG.SELECTORS.SHEET_TAB) return tabs;
+      if (sel === "#tabList li") return listItems;
+      return [];
+    },
+    querySelector() {
+      return null;
+    },
+  };
+}
+
+function testKeepOneVisiblePrefersActiveTab() {
+  const { helpers, storage } = loadCore();
+  const data = fakeTab("Data");
+  const report = fakeTab("Report");
+  const notes = fakeTab("Notes");
+  report.classList.add("docs-sheet-active-tab");
+  sheetDocument([data, report, notes]);
+
+  storage.setHiddenTabs(["Data", "Report", "Notes"]);
+  helpers.applyHiddenTabsNow();
+
+  assert.strictEqual(report.style.display, "");
+  assert.strictEqual(data.style.display, "none");
+  assert.strictEqual(notes.style.display, "none");
+  assert.deepStrictEqual(storage.getHiddenTabs(), ["Data", "Notes"]);
+}
+
+function testKeepOneVisibleUsesFirstTabWithoutActiveSheet() {
+  const { helpers, storage } = loadCore();
+  const data = fakeTab("Data");
+  const report = fakeTab("Report");
+  const notes = fakeTab("Notes");
+  sheetDocument([data, report, notes]);
+
+  storage.setHiddenTabs(["Data", "Report", "Notes"]);
+  helpers.applyHiddenTabsNow();
+
+  assert.strictEqual(data.style.display, "");
+  assert.strictEqual(report.style.display, "none");
+  assert.strictEqual(notes.style.display, "none");
+  assert.deepStrictEqual(storage.getHiddenTabs(), ["Report", "Notes"]);
+}
+
+function testKeepOneVisibleLeavesPartialHideAlone() {
+  const { helpers, storage } = loadCore();
+  const data = fakeTab("Data");
+  const notes = fakeTab("Notes");
+  sheetDocument([data, notes]);
+
+  storage.setHiddenTabs(["Notes"]);
+  const kept = helpers.keepOneSheetTabVisible(new Set(storage.getHiddenTabs()));
+
+  assert.strictEqual(kept, null);
+  assert.deepStrictEqual(storage.getHiddenTabs(), ["Notes"]);
+  assert.strictEqual(data.style.display, "");
+  assert.strictEqual(notes.style.display, "");
+}
+
+function testHideVisibleAbortsWhenActiveSheetUnknown() {
+  const { storage, popupContent } = loadCore();
+  const data = fakeTab("Data");
+  storage.setHiddenTabs(["Notes"]);
+  global.getActiveTabName = () => null;
+  sheetDocument([data]);
+
+  const listeners = {};
+  const undoActionBtn = { hidden: false, addEventListener() {} };
+  const undoMessage = { textContent: "" };
+  const undoBar = { classList: fakeClassList() };
+  const popup = {
+    dataset: {},
+    querySelector(sel) {
+      if (sel === "#hideAllTabs") return { addEventListener(type, fn) { listeners[type] = fn; } };
+      if (sel === "#showAllTabs") return { addEventListener() {} };
+      if (sel === "#undoBar") return undoBar;
+      if (sel === "#undoMessage") return undoMessage;
+      if (sel === "#undoActionBtn") return undoActionBtn;
+      if (sel === "#tabStats") return { textContent: "" };
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+  };
+
+  popupContent.ensureBulkActions(popup, { dispatchEvent() {} });
+  listeners.click();
+
+  assert.deepStrictEqual(storage.getHiddenTabs(), ["Notes"]);
+  assert.strictEqual(data.style.display, "");
+  assert.strictEqual(undoActionBtn.hidden, true);
+  assert.ok(undoBar.classList.contains("show"));
+  assert.strictEqual(undoMessage.textContent, "Could not detect the active sheet. Nothing was hidden.");
+}
+
+function testUndoRestoreKeepsOneTabVisible() {
+  const { storage, popupContent } = loadCore();
+  const data = fakeTab("Data");
+  const report = fakeTab("Report");
+  report.classList.add("docs-sheet-active-tab");
+  const dataLi = fakeLi({ name: "Data", hidden: true, index: 0 });
+  const reportLi = fakeLi({ name: "Report", hidden: true, index: 1 });
+  dataLi.querySelector = (sel) => (sel === "strong" ? { textContent: "Data", style: {} } : null);
+  reportLi.querySelector = (sel) => (sel === "strong" ? { textContent: "Report", style: {} } : null);
+  sheetDocument([data, report], [dataLi, reportLi]);
+  global.getSheetTabPopup = () => null;
+
+  storage.setHiddenTabs(["Data", "Report"]);
+  popupContent.syncTabListFromHiddenSet(new Set(["Data", "Report"]), null, () => {});
+
+  assert.strictEqual(report.style.display, "");
+  assert.strictEqual(data.style.display, "none");
+  assert.deepStrictEqual(storage.getHiddenTabs(), ["Data"]);
+  assert.strictEqual(reportLi.dataset.isHidden, "false");
+  assert.strictEqual(dataLi.dataset.isHidden, "true");
+}
+
 testPublishSpreadsheetIds();
 testNormalizeAndScoreMatch();
 testWhitespaceQueryKeepsAllFilterHits();
@@ -723,6 +846,11 @@ testShortcutLabel();
 testThemeAndFontValidation();
 testHiddenApplyDoesNotTouchMenuAndRereadsStorage();
 testShowAllClearsDisplayAndStatsCountStorageOnly();
+testKeepOneVisiblePrefersActiveTab();
+testKeepOneVisibleUsesFirstTabWithoutActiveSheet();
+testKeepOneVisibleLeavesPartialHideAlone();
+testHideVisibleAbortsWhenActiveSheetUnknown();
+testUndoRestoreKeepsOneTabVisible();
 testHiddenStatsCountStorageOnlyTabs();
 testBulkShowHiddenLeavesHiddenFilterEmptyWithoutReset();
 testHiddenApplyStopsAfterMaxAttempts();

@@ -330,6 +330,27 @@ function getHiddenTabsApplyState() {
 }
 
 /**
+ * If hiddenSet covers every named sheet tab, show one again and drop it from storage.
+ * With zero visible tabs the bottom bar looks gone and the user cannot get back
+ * without clearing extension storage.
+ * Keeps the active tab when Sheets marks one, otherwise the first named tab.
+ * @param {Set<string>} hiddenSet
+ * @returns {string|null} Name of the tab kept visible, or null if nothing changed
+ */
+function keepOneSheetTabVisible(hiddenSet) {
+    const named = getSheetTabs().filter((tab) => getSheetTabName(tab));
+    if (named.length === 0) return null;
+    if (named.some((tab) => !hiddenSet.has(getSheetTabName(tab)))) return null;
+
+    const keep = named.find((tab) => tab.classList?.contains("docs-sheet-active-tab")) || named[0];
+    const name = getSheetTabName(keep);
+    keep.style.display = "";
+    hiddenSet.delete(name);
+    if (typeof showTab === "function") showTab(name);
+    return name;
+}
+
+/**
  * Hide sheet tabs whose names are in storage.
  * Does not force-show other tabs — a temporary empty storage read (e.g. before
  * chrome.storage hydrate) must not wipe display:none the user already applied.
@@ -341,6 +362,7 @@ function applyHiddenTabsNow() {
 
     const hiddenTabs = typeof getHiddenTabs === "function" ? getHiddenTabs() : [];
     const hiddenSet = new Set(hiddenTabs);
+    keepOneSheetTabVisible(hiddenSet);
     tabs.forEach((tab) => {
         const name = getSheetTabName(tab);
         if (name && hiddenSet.has(name)) {
@@ -450,6 +472,7 @@ if (typeof module !== "undefined" && module.exports) {
         stopApplyingHiddenTabs,
         stopWatchingSheetTabsForHiddenState,
         getHiddenTabsApplyState,
+        keepOneSheetTabVisible,
         applyHiddenTabsNow,
         showAllExtensionHiddenSheetTabs,
         startWatchingSheetTabsForHiddenState,
@@ -1397,6 +1420,17 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
     updateListItemHiddenState(li, hiddenSet.has(name));
   });
 
+  const keptName = typeof keepOneSheetTabVisible === "function"
+    ? keepOneSheetTabVisible(hiddenSet)
+    : null;
+  if (keptName) {
+    getSheetTabs().forEach((tab, index) => {
+      if (getSheetTabName(tab) !== keptName) return;
+      tab.style.display = "";
+      updateListItemHiddenState(findListItemByTabIndex(index) || findListItemByTabName(keptName), false);
+    });
+  }
+
   const popup = getSheetTabPopup?.() || searchInput?.closest("#sheetTabPopup");
   if (popup && typeof refreshTabListView === "function") {
     refreshTabListView(popup);
@@ -1534,10 +1568,12 @@ function ensureBulkActions(popup, searchInput) {
     syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats);
   };
 
-  const showUndo = (message, hiddenTabsSnapshot) => {
+  const showUndo = (message, hiddenTabsSnapshot, options = {}) => {
     if (!undoBar || !undoMessage || !undoActionBtn) return;
-    lastUndoHiddenTabs = [...hiddenTabsSnapshot];
+    const allowUndo = options.allowUndo !== false;
+    lastUndoHiddenTabs = allowUndo ? [...(hiddenTabsSnapshot || [])] : null;
     undoMessage.textContent = message;
+    undoActionBtn.hidden = !allowUndo;
     undoBar.classList.add("show");
     clearTimeout(undoTimer);
     undoTimer = setTimeout(() => {
@@ -1562,8 +1598,13 @@ function ensureBulkActions(popup, searchInput) {
   };
 
   hideAllBtn.addEventListener("click", () => {
-    const previousHiddenTabs = getHiddenTabs();
     const activeName = getActiveTabName();
+    if (!activeName) {
+      showUndo("Could not detect the active sheet. Nothing was hidden.", null, { allowUndo: false });
+      return;
+    }
+
+    const previousHiddenTabs = getHiddenTabs();
 
     const visibleLis = [...document.querySelectorAll("#tabList li")].filter(
       (li) => li.style.display !== "none" && li.id !== "tabNotFound"

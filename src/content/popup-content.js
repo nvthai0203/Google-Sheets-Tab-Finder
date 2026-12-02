@@ -32,6 +32,17 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
     updateListItemHiddenState(li, hiddenSet.has(name));
   });
 
+  const keptName = typeof keepOneSheetTabVisible === "function"
+    ? keepOneSheetTabVisible(hiddenSet)
+    : null;
+  if (keptName) {
+    getSheetTabs().forEach((tab, index) => {
+      if (getSheetTabName(tab) !== keptName) return;
+      tab.style.display = "";
+      updateListItemHiddenState(findListItemByTabIndex(index) || findListItemByTabName(keptName), false);
+    });
+  }
+
   const popup = getSheetTabPopup?.() || searchInput?.closest("#sheetTabPopup");
   if (popup && typeof refreshTabListView === "function") {
     refreshTabListView(popup);
@@ -169,10 +180,12 @@ function ensureBulkActions(popup, searchInput) {
     syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats);
   };
 
-  const showUndo = (message, hiddenTabsSnapshot) => {
+  const showUndo = (message, hiddenTabsSnapshot, options = {}) => {
     if (!undoBar || !undoMessage || !undoActionBtn) return;
-    lastUndoHiddenTabs = [...hiddenTabsSnapshot];
+    const allowUndo = options.allowUndo !== false;
+    lastUndoHiddenTabs = allowUndo ? [...(hiddenTabsSnapshot || [])] : null;
     undoMessage.textContent = message;
+    undoActionBtn.hidden = !allowUndo;
     undoBar.classList.add("show");
     clearTimeout(undoTimer);
     undoTimer = setTimeout(() => {
@@ -197,8 +210,13 @@ function ensureBulkActions(popup, searchInput) {
   };
 
   hideAllBtn.addEventListener("click", () => {
-    const previousHiddenTabs = getHiddenTabs();
     const activeName = getActiveTabName();
+    if (!activeName) {
+      showUndo("Could not detect the active sheet. Nothing was hidden.", null, { allowUndo: false });
+      return;
+    }
+
+    const previousHiddenTabs = getHiddenTabs();
 
     const visibleLis = [...document.querySelectorAll("#tabList li")].filter(
       (li) => li.style.display !== "none" && li.id !== "tabNotFound"
