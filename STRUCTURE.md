@@ -1,6 +1,6 @@
 # Project Structure
 
-Version: **3.5.2** (see `manifest.json`).
+Version: **3.5.3** (see `manifest.json`).
 
 ## Directory layout
 

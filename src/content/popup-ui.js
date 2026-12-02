@@ -119,6 +119,9 @@ function toggleSheetTabsPopup() {
 }
 
 const ALL_SHEETS_FOCUS_HOLD_MS = 500;
+// Chrome delivers the click a few milliseconds after pointerdown, after setTimeout(0).
+// A zero-delay flag lets that click toggle the popup shut. Ignore the rest of the gesture.
+const ALL_SHEETS_CLICK_SUPPRESS_MS = 500;
 let searchFocusHoldCleanup = function stopSearchFocusHold() {};
 
 function suppressSheetChromeEvent(event) {
@@ -222,8 +225,8 @@ function holdSearchInputFocus(popup, durationMs = ALL_SHEETS_FOCUS_HOLD_MS) {
 function bindAllSheetsButton(btn) {
   if (!btn || btn.dataset.popupBound === "true") return false;
 
-  // pointerdown and mousedown both fire for one mouse click. Open once per press.
-  let pressHandled = false;
+  // pointerdown is followed by mousedown, then a click on a later turn.
+  let openedAt = 0;
 
   const onChromeEvent = (event) => {
     if (!event || (event.button != null && event.button !== 0)) return;
@@ -231,19 +234,18 @@ function bindAllSheetsButton(btn) {
     // sheet menu never opens and never takes the caret.
     suppressSheetChromeEvent(event);
 
+    const sameGesture = Date.now() - openedAt < ALL_SHEETS_CLICK_SUPPRESS_MS;
     const isPrimaryPress = event.type === "pointerdown" || event.type === "mousedown";
     if (isPrimaryPress) {
-      if (pressHandled) return;
-      pressHandled = true;
-      setTimeout(() => {
-        pressHandled = false;
-      }, 0);
+      if (sameGesture) return;
+      openedAt = Date.now();
       if (toggleSheetTabsPopup()) holdSearchInputFocus(getSheetTabPopup());
       return;
     }
 
-    // Enter/Space on the All Sheets control synthesizes a click with no pointer press.
-    if (event.type === "click" && !pressHandled && toggleSheetTabsPopup()) {
+    // Enter/Space synthesizes a click with detail 0 and no preceding press.
+    const mouseClick = event.type === "click" && (event.detail || 0) > 0;
+    if (event.type === "click" && !(mouseClick && sameGesture) && toggleSheetTabsPopup()) {
       holdSearchInputFocus(getSheetTabPopup());
     }
   };
