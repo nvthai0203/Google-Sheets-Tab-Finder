@@ -98,31 +98,158 @@ function toggleSheetTabsPopup() {
       }
     });
 
-    return;
+    return true;
   }
 
   if (popup.dataset.ready !== "true") {
     console.warn("⚠️ Popup HTML chưa load xong, vui lòng đợi...");
-    return;
+    return false;
   }
 
   if (popup.style.display === "block") {
     hidePopup(popup);
-    return;
+    return false;
   }
 
   applyPopupTheme(popup);
   applyPopupFontScale(popup);
   bindFloatingButtonToggle(popup);
   populatePopupContent(popup);
+  return true;
+}
+
+const ALL_SHEETS_FOCUS_HOLD_MS = 500;
+let searchFocusHoldCleanup = function stopSearchFocusHold() {};
+
+function suppressSheetChromeEvent(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  if (typeof event.stopImmediatePropagation === "function") {
+    event.stopImmediatePropagation();
+  }
+}
+
+function focusSearchInputElement(input) {
+  if (!input || typeof input.focus !== "function") return false;
+  try {
+    input.focus({ preventScroll: true });
+  } catch (error) {
+    input.focus();
+  }
+  return true;
+}
+
+// Sheets opens its sheet menu and then restores editor focus after the All Sheets
+// click. That runs later than populatePopupContent's focus(), so the search box
+// loses the caret. Hold focus briefly and reclaim it when it lands outside the popup.
+function holdSearchInputFocus(popup, durationMs = ALL_SHEETS_FOCUS_HOLD_MS) {
+  if (typeof searchFocusHoldCleanup === "function") searchFocusHoldCleanup();
+  if (!popup || typeof document === "undefined") {
+    searchFocusHoldCleanup = function stopSearchFocusHold() {};
+    return searchFocusHoldCleanup;
+  }
+
+  const until = Date.now() + durationMs;
+  let attempts = 0;
+  let pending = false;
+  let sawOpen = popup.style?.display === "block";
+  const maxAttempts = 8;
+  let interval = null;
+  let deadlineTimer = null;
+
+  const cleanup = () => {
+    if (typeof document.removeEventListener === "function") {
+      document.removeEventListener("focusin", onFocusIn, true);
+    }
+    if (interval != null) clearInterval(interval);
+    interval = null;
+    if (deadlineTimer != null) clearTimeout(deadlineTimer);
+    deadlineTimer = null;
+    if (searchFocusHoldCleanup === cleanup) {
+      searchFocusHoldCleanup = function stopSearchFocusHold() {};
+    }
+  };
+
+  const reclaim = () => {
+    if (Date.now() > until || attempts >= maxAttempts) {
+      cleanup();
+      return;
+    }
+    const display = popup.style?.display;
+    if (display === "block") sawOpen = true;
+    if (display === "none") {
+      if (sawOpen) cleanup();
+      return;
+    }
+    if (display !== "block") return;
+    const input = popup.querySelector?.("#searchTabs");
+    if (!input) return;
+    const active = document.activeElement;
+    if (active && typeof popup.contains === "function" && popup.contains(active)) return;
+    attempts += 1;
+    focusSearchInputElement(input);
+  };
+
+  const scheduleReclaim = () => {
+    if (pending || attempts >= maxAttempts || Date.now() > until) return;
+    pending = true;
+    setTimeout(() => {
+      pending = false;
+      reclaim();
+    }, 0);
+  };
+
+  function onFocusIn(event) {
+    if (Date.now() > until) {
+      cleanup();
+      return;
+    }
+    if (popup.style?.display !== "block") return;
+    const target = event?.target;
+    if (target && typeof popup.contains === "function" && popup.contains(target)) return;
+    scheduleReclaim();
+  }
+
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("focusin", onFocusIn, true);
+  }
+  interval = setInterval(reclaim, 50);
+  deadlineTimer = setTimeout(cleanup, durationMs + 30);
+  searchFocusHoldCleanup = cleanup;
+  return cleanup;
 }
 
 function bindAllSheetsButton(btn) {
   if (!btn || btn.dataset.popupBound === "true") return false;
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    e.preventDefault();
-    toggleSheetTabsPopup();
+
+  // pointerdown and mousedown both fire for one mouse click. Open once per press.
+  let pressHandled = false;
+
+  const onChromeEvent = (event) => {
+    if (!event || (event.button != null && event.button !== 0)) return;
+    // Capture phase runs before Sheets' own button listeners, so the native
+    // sheet menu never opens and never takes the caret.
+    suppressSheetChromeEvent(event);
+
+    const isPrimaryPress = event.type === "pointerdown" || event.type === "mousedown";
+    if (isPrimaryPress) {
+      if (pressHandled) return;
+      pressHandled = true;
+      setTimeout(() => {
+        pressHandled = false;
+      }, 0);
+      if (toggleSheetTabsPopup()) holdSearchInputFocus(getSheetTabPopup());
+      return;
+    }
+
+    // Enter/Space on the All Sheets control synthesizes a click with no pointer press.
+    if (event.type === "click" && !pressHandled && toggleSheetTabsPopup()) {
+      holdSearchInputFocus(getSheetTabPopup());
+    }
+  };
+
+  ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((type) => {
+    btn.addEventListener(type, onChromeEvent, true);
   });
   btn.dataset.popupBound = "true";
   return true;
@@ -174,6 +301,8 @@ if (typeof module !== "undefined" && module.exports) {
     createSheetTabPopup,
     toggleSheetTabsPopup,
     bindAllSheetsButton,
+    holdSearchInputFocus,
+    stopHoldingSearchInputFocus: () => searchFocusHoldCleanup(),
     stopAllSheetsObserver,
     attachPopupTriggerToAllSheetsButton
   };

@@ -734,9 +734,147 @@ testAddPopupButtonReappliesVisibilityAfterHydrate();
 testFloatingButtonToggleBindsWithoutExistingButton();
 testPopupVersionUsesManifest();
 
-testChromeStorageHydrateRemovesPageKeys().then(() => {
-  console.log("review-fixes tests passed");
-}).catch((error) => {
+function pressEvent(type, button = 0) {
+  const state = { type, button, prevented: false, stopped: false, stoppedImmediate: false };
+  state.preventDefault = () => {
+    state.prevented = true;
+  };
+  state.stopPropagation = () => {
+    state.stopped = true;
+  };
+  state.stopImmediatePropagation = () => {
+    state.stoppedImmediate = true;
+  };
+  return state;
+}
+
+function testAllSheetsPressKeepsSearchFocus() {
+  resetModules();
+  global.CONFIG = require("../src/utils/constants.js");
+  global.getThemeMode = () => "auto";
+  global.getPopupFontScale = () => "1";
+  global.bindFloatingButtonToggle = () => {};
+
+  const input = {
+    id: "searchTabs",
+    focusCount: 0,
+    focus() {
+      this.focusCount += 1;
+      doc.activeElement = this;
+    },
+  };
+  const closeBtn = { id: "closePopup" };
+  const popup = {
+    id: "sheetTabPopup",
+    dataset: { ready: "true" },
+    style: {
+      display: "none",
+      setProperty() {},
+    },
+    removeAttribute() {},
+    querySelector(sel) {
+      if (sel === "#searchTabs") return input;
+      return null;
+    },
+    contains(node) {
+      return node === input || node === closeBtn || node === popup;
+    },
+  };
+  let populates = 0;
+  global.populatePopupContent = () => {
+    populates += 1;
+    popup.style.display = "block";
+  };
+
+  const button = {
+    dataset: {},
+    listeners: {},
+    addEventListener(type, fn, capture) {
+      this.listeners[type] = { fn, capture };
+    },
+  };
+  const focusListeners = [];
+  const doc = {
+    activeElement: button,
+    addEventListener(type, fn, capture) {
+      focusListeners.push({ type, fn, capture });
+    },
+    removeEventListener(type, fn) {
+      for (let i = focusListeners.length - 1; i >= 0; i -= 1) {
+        if (focusListeners[i].fn === fn && focusListeners[i].type === type) {
+          focusListeners.splice(i, 1);
+        }
+      }
+    },
+    dispatchFocusIn(target) {
+      focusListeners
+        .filter((entry) => entry.type === "focusin")
+        .forEach((entry) => entry.fn({ target }));
+    },
+    getElementById(id) {
+      return id === "sheetTabPopup" ? popup : null;
+    },
+  };
+  global.document = doc;
+
+  const ui = require("../src/content/popup-ui.js");
+  assert.strictEqual(ui.bindAllSheetsButton(button), true);
+  assert.strictEqual(ui.bindAllSheetsButton(button), false);
+  assert.strictEqual(button.listeners.pointerdown.capture, true);
+  assert.strictEqual(button.listeners.click.capture, true);
+
+  const rightClick = pressEvent("pointerdown", 2);
+  button.listeners.pointerdown.fn(rightClick);
+  assert.strictEqual(rightClick.prevented, false);
+  assert.strictEqual(populates, 0);
+
+  const pointerDown = pressEvent("pointerdown");
+  button.listeners.pointerdown.fn(pointerDown);
+  assert.strictEqual(pointerDown.prevented, true);
+  assert.strictEqual(pointerDown.stopped, true);
+  assert.strictEqual(pointerDown.stoppedImmediate, true);
+  assert.strictEqual(populates, 1);
+  assert.strictEqual(popup.style.display, "block");
+
+  const mouseDown = pressEvent("mousedown");
+  button.listeners.mousedown.fn(mouseDown);
+  const click = pressEvent("click");
+  button.listeners.click.fn(click);
+  assert.strictEqual(mouseDown.stoppedImmediate, true);
+  assert.strictEqual(click.stoppedImmediate, true);
+  assert.strictEqual(populates, 1, "one All Sheets click must not toggle the popup closed");
+
+  doc.activeElement = closeBtn;
+  const focusBeforeInside = input.focusCount;
+  doc.dispatchFocusIn(closeBtn);
+
+  const menu = { id: "sheets-menu" };
+  doc.activeElement = menu;
+  doc.dispatchFocusIn(menu);
+
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      assert.strictEqual(input.focusCount, focusBeforeInside + 1);
+      assert.strictEqual(doc.activeElement, input);
+      ui.stopHoldingSearchInputFocus();
+      assert.strictEqual(focusListeners.length, 0);
+
+      popup.style.display = "none";
+      populates = 0;
+      const keyboardClick = pressEvent("click");
+      button.listeners.click.fn(keyboardClick);
+      assert.strictEqual(populates, 1, "keyboard activation still opens the popup");
+      ui.stopHoldingSearchInputFocus();
+      resolve();
+    }, 20);
+  });
+}
+
+testChromeStorageHydrateRemovesPageKeys()
+  .then(() => testAllSheetsPressKeepsSearchFocus())
+  .then(() => {
+    console.log("review-fixes tests passed");
+  }).catch((error) => {
   console.error(error);
   process.exit(1);
 });

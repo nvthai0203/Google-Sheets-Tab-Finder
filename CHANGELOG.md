@@ -5,6 +5,11 @@ All notable changes to the Google Sheets Tab Finder extension will be documented
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.1] - 2026-12-02
+
+### Fixed
+- Opening the popup from Google Sheets’ **All Sheets** button keeps focus in the search field. The click is captured before Sheets opens its sheet menu, and focus is reclaimed if Sheets moves it back to the grid.
+
 ## [3.5.0] - 2026-11-29
 
 ### Removed
