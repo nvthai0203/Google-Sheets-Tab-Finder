@@ -1,15 +1,30 @@
 // Constants and Configuration
 const CONFIG = {
-    // LocalStorage keys
+    // chrome.storage.local keys
     STORAGE_KEYS: {
         HIDDEN_TABS: 'hiddenTabs',
         HISTORY_TABS: 'historyTabs',
-        BUTTON_VISIBLE: 'eaglexBtnVisible',
+        BUTTON_VISIBLE: 'floatingButtonVisible',
         POPUP_THEME_MODE: 'popupThemeMode',
-        POPUP_FONT_SCALE: 'popupFontScale'
+        POPUP_FONT_SCALE: 'popupFontScale',
+        // Per-spreadsheet "last opened" timestamp, used to prune stale data.
+        LAST_SEEN: 'lastSeen'
+    },
+
+    // Keys written by older builds. Read once for migration, then removed.
+    LEGACY_STORAGE_KEYS: {
+        BUTTON_VISIBLE: 'eaglexBtnVisible',
+        FAVORITE_TABS: 'favoriteTabs'
     },
 
     STORAGE_PREFIX: 'gstf',
+
+    // Set once page localStorage (used by builds before chrome.storage) has
+    // been migrated, so later loads never touch docs.google.com localStorage.
+    PAGE_STORAGE_MIGRATED_KEY: 'gstf:pageStorageMigrated',
+
+    // Per-spreadsheet data unused for this long is deleted on load.
+    SPREADSHEET_DATA_TTL_DAYS: 180,
 
     FONT_SCALE_OPTIONS: ['0.9', '1', '1.1', '1.2', '1.3'],
 
@@ -23,14 +38,7 @@ const CONFIG = {
     INIT_DELAY: 3000,
     STATS_UPDATE_DEBOUNCE: 200,
     MAX_HIDDEN_APPLY_ATTEMPTS: 40,
-    ALL_SHEETS_OBSERVE_MS: 60000,
-
-    // Z-Index layers
-    Z_INDEX: {
-        POPUP: 100000,
-        BUTTON: 99999,
-        HEADER: 1000
-    },
+    UNDO_TIMEOUT_MS: 5000,
 
     // Selectors
     SELECTORS: {
@@ -39,8 +47,14 @@ const CONFIG = {
         TAB_COLOR: '.docs-sheet-tab-color',
         ACTIVE_TAB: '.docs-sheet-active-tab',
         SHEET_BUTTON_BAR: '.docs-sheet-button-bar',
-        ALL_SHEETS_BTN: '.docs-sheet-button-bar .docs-sheet-menu-button, .docs-sheet-menu-button',
+        SHEET_MENU_BUTTON: '.docs-sheet-menu-button',
         CONTEXT_MENU: '.goog-menu'
+    },
+
+    // Class names Sheets puts on its own elements.
+    CLASSES: {
+        ACTIVE_TAB: 'docs-sheet-active-tab',
+        SHEET_MENU_BUTTON: 'docs-sheet-menu-button'
     },
 
     ALL_SHEETS_TOOLTIP_MARKERS: [

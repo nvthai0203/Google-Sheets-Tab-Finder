@@ -1,3 +1,4 @@
+const test = require("node:test");
 const assert = require("assert");
 const path = require("path");
 
@@ -53,6 +54,8 @@ function loadCore(pathname = "/spreadsheets/d/SHEET_A/edit", localStorage = crea
   global.location = { pathname };
   global.localStorage = localStorage;
   global.CONFIG = require("../src/utils/constants.js");
+  // Undo-bar timers would otherwise keep the test process alive for 5 s.
+  global.CONFIG.UNDO_TIMEOUT_MS = 10;
   const helpers = require("../src/utils/helpers.js");
   Object.assign(global, helpers);
   const storage = require("../src/content/storage.js");
@@ -580,7 +583,8 @@ function testAddPopupButtonReappliesVisibilityAfterHydrate() {
   const listeners = [];
   global.document = {
     body: {},
-    readyState: "complete",
+    // "interactive": boot the UI now, but leave the delayed Sheets init to "load".
+    readyState: "interactive",
     getElementById(id) {
       return id === "openSheetPopup" ? existing : null;
     },
@@ -624,7 +628,7 @@ function testFloatingButtonToggleBindsWithoutExistingButton() {
   };
   const popup = {
     querySelector(sel) {
-      return sel === "#toggleEagleXBtn" ? toggleBtn : null;
+      return sel === "#toggleFloatingBtn" ? toggleBtn : null;
     },
   };
 
@@ -836,31 +840,31 @@ function testUndoRestoreKeepsOneTabVisible() {
   assert.strictEqual(dataLi.dataset.isHidden, "true");
 }
 
-testPublishSpreadsheetIds();
-testNormalizeAndScoreMatch();
-testWhitespaceQueryKeepsAllFilterHits();
-testEmptyQueryKeepsSelectedSort();
-testKeyboardFocusPrefersActiveSheetTab();
-testShortcutIgnoresShiftAndAlt();
-testShortcutLabel();
-testThemeAndFontValidation();
-testHiddenApplyDoesNotTouchMenuAndRereadsStorage();
-testShowAllClearsDisplayAndStatsCountStorageOnly();
-testKeepOneVisiblePrefersActiveTab();
-testKeepOneVisibleUsesFirstTabWithoutActiveSheet();
-testKeepOneVisibleLeavesPartialHideAlone();
-testHideVisibleAbortsWhenActiveSheetUnknown();
-testUndoRestoreKeepsOneTabVisible();
-testHiddenStatsCountStorageOnlyTabs();
-testBulkShowHiddenLeavesHiddenFilterEmptyWithoutReset();
-testHiddenApplyStopsAfterMaxAttempts();
-testAriaHiddenIsNotCounted();
-testDuplicateNamesCountSheetTabsOnly();
-testActivateUnhidesBeforeClick();
-testAllSheetsButtonMatching();
-testAddPopupButtonReappliesVisibilityAfterHydrate();
-testFloatingButtonToggleBindsWithoutExistingButton();
-testPopupVersionUsesManifest();
+test("testPublishSpreadsheetIds", testPublishSpreadsheetIds);
+test("testNormalizeAndScoreMatch", testNormalizeAndScoreMatch);
+test("testWhitespaceQueryKeepsAllFilterHits", testWhitespaceQueryKeepsAllFilterHits);
+test("testEmptyQueryKeepsSelectedSort", testEmptyQueryKeepsSelectedSort);
+test("testKeyboardFocusPrefersActiveSheetTab", testKeyboardFocusPrefersActiveSheetTab);
+test("testShortcutIgnoresShiftAndAlt", testShortcutIgnoresShiftAndAlt);
+test("testShortcutLabel", testShortcutLabel);
+test("testThemeAndFontValidation", testThemeAndFontValidation);
+test("testHiddenApplyDoesNotTouchMenuAndRereadsStorage", testHiddenApplyDoesNotTouchMenuAndRereadsStorage);
+test("testShowAllClearsDisplayAndStatsCountStorageOnly", testShowAllClearsDisplayAndStatsCountStorageOnly);
+test("testKeepOneVisiblePrefersActiveTab", testKeepOneVisiblePrefersActiveTab);
+test("testKeepOneVisibleUsesFirstTabWithoutActiveSheet", testKeepOneVisibleUsesFirstTabWithoutActiveSheet);
+test("testKeepOneVisibleLeavesPartialHideAlone", testKeepOneVisibleLeavesPartialHideAlone);
+test("testHideVisibleAbortsWhenActiveSheetUnknown", testHideVisibleAbortsWhenActiveSheetUnknown);
+test("testUndoRestoreKeepsOneTabVisible", testUndoRestoreKeepsOneTabVisible);
+test("testHiddenStatsCountStorageOnlyTabs", testHiddenStatsCountStorageOnlyTabs);
+test("testBulkShowHiddenLeavesHiddenFilterEmptyWithoutReset", testBulkShowHiddenLeavesHiddenFilterEmptyWithoutReset);
+test("testHiddenApplyStopsAfterMaxAttempts", testHiddenApplyStopsAfterMaxAttempts);
+test("testAriaHiddenIsNotCounted", testAriaHiddenIsNotCounted);
+test("testDuplicateNamesCountSheetTabsOnly", testDuplicateNamesCountSheetTabsOnly);
+test("testActivateUnhidesBeforeClick", testActivateUnhidesBeforeClick);
+test("testAllSheetsButtonMatching", testAllSheetsButtonMatching);
+test("testAddPopupButtonReappliesVisibilityAfterHydrate", testAddPopupButtonReappliesVisibilityAfterHydrate);
+test("testFloatingButtonToggleBindsWithoutExistingButton", testFloatingButtonToggleBindsWithoutExistingButton);
+test("testPopupVersionUsesManifest", testPopupVersionUsesManifest);
 
 function pressEvent(type, button = 0, detail = type === "click" ? 1 : 0) {
   const state = { type, button, detail, prevented: false, stopped: false, stoppedImmediate: false };
@@ -1003,11 +1007,5 @@ function testAllSheetsPressKeepsSearchFocus() {
   });
 }
 
-testChromeStorageHydrateRemovesPageKeys()
-  .then(() => testAllSheetsPressKeepsSearchFocus())
-  .then(() => {
-    console.log("review-fixes tests passed");
-  }).catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+test("testChromeStorageHydrateRemovesPageKeys", testChromeStorageHydrateRemovesPageKeys);
+test("testAllSheetsPressKeepsSearchFocus", testAllSheetsPressKeepsSearchFocus);

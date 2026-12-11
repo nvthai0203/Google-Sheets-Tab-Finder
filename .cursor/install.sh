@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Idempotent setup/validation for the Google Sheets Tab Finder Chrome extension.
 #
-# This is a static Manifest V3 extension with no build step and no dependencies,
-# so "install" simply validates that the extension is well-formed and loadable:
-#   - manifest.json is valid JSON
-#   - every content-script listed in the manifest exists
-#   - every JavaScript source parses without syntax errors
+# A Manifest V3 extension with no npm dependencies. There is one build step:
+# scripts/build-content.js concatenates src/ into src/content/content.bundle.js
+# (and inlines popup.html). This script checks that:
+#   - manifest.json is valid and every file it references exists
+#   - the committed bundle matches the sources
+#   - every JavaScript file parses
+#   - the test suite passes
 #
-# The extension itself is exercised by loading it unpacked in Chrome
+# Load the extension unpacked in Chrome to try it
 # (chrome://extensions -> Load unpacked -> repository root).
 set -euo pipefail
 
@@ -15,31 +17,29 @@ cd "$(dirname "$0")/.."
 
 echo "==> Validating manifest.json"
 node -e "
+  const { manifestReferencedFiles } = require('./scripts/package.js');
   const fs = require('fs');
   const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
-  const scripts = (m.content_scripts || []).flatMap(cs => cs.js || []);
-  const missing = scripts.filter(p => !fs.existsSync(p));
+  const missing = manifestReferencedFiles(m).filter((p) => !fs.existsSync(p));
   if (missing.length) {
-    console.error('Missing content scripts referenced by manifest.json:', missing);
+    console.error('Missing files referenced by manifest.json:', missing);
     process.exit(1);
   }
-  console.log('    manifest.json OK (' + scripts.length + ' content scripts referenced)');
+  console.log('    manifest.json OK (version ' + m.version + ')');
 "
 
-echo "==> Syntax-checking extension JavaScript"
+echo "==> Checking the content bundle is up to date"
+node scripts/build-content.js --check
+
+echo "==> Syntax-checking JavaScript"
 count=0
 while IFS= read -r -d '' f; do
   node --check "$f"
-  echo "    ok: $f"
   count=$((count + 1))
-done < <(find src -name '*.js' -print0 | sort -z)
+done < <(find src scripts -name '*.js' -print0 | sort -z)
 echo "    checked $count JavaScript file(s)"
 
-echo "==> Verifying Chrome is available for manual testing"
-if command -v google-chrome >/dev/null 2>&1; then
-  google-chrome --version
-else
-  echo "    WARNING: google-chrome not found on PATH; load the extension in a local Chrome instead."
-fi
+echo "==> Running tests"
+node --test
 
 echo "==> Environment validation complete"

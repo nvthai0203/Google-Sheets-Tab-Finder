@@ -1,3 +1,4 @@
+const test = require("node:test");
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
@@ -51,6 +52,5 @@ function testPopupScopedScrollbarRules() {
   );
 }
 
-testNoUnscopedScrollbarRules();
-testPopupScopedScrollbarRules();
-console.log("scrollbar-scope tests passed");
+test("testNoUnscopedScrollbarRules", testNoUnscopedScrollbarRules);
+test("testPopupScopedScrollbarRules", testPopupScopedScrollbarRules);

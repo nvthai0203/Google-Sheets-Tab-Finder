@@ -1,24 +1,42 @@
 /**
  * GENERATED FILE — do not edit by hand.
- * Rebuild: node scripts/build-content.js
+ * Rebuild: npm run build (node scripts/build-content.js)
  * Sources stay under src/; Node tests require those modules directly.
  */
 (function (window, document) {
 "use strict";
 
+  /* ==== src/content/popup.html ==== */
+const POPUP_HTML = "<div id=\"popupHeader\">\n    <input type=\"text\" id=\"searchTabs\" placeholder=\"Search tabs...\">\n    <button id=\"closePopup\" title=\"Close (ESC)\" aria-label=\"Close popup\">❌</button>\n</div>\n\n<div class=\"popup-main-container\">\n    <ul id=\"tabList\"></ul>\n\n    <div id=\"historySection\">\n        <div class=\"history-scrollable\">\n            <div class=\"stats-container\">\n                <div id=\"tabStats\"></div>\n            </div>\n\n            <div class=\"bulk-actions-container\">\n                <div class=\"bulk-actions-buttons\">\n                    <button id=\"hideAllTabs\">Hide Visible</button>\n\n                    <button id=\"showAllTabs\">Show Hidden</button>\n                </div>\n            </div>\n\n            <div class=\"quick-filter-container\" id=\"quickFilterContainer\">\n                <button class=\"quick-filter-btn active\" data-filter=\"all\">All</button>\n                <button class=\"quick-filter-btn\" data-filter=\"visible\">Visible</button>\n                <button class=\"quick-filter-btn\" data-filter=\"hidden\">Hidden</button>\n            </div>\n\n            <div id=\"undoBar\" class=\"undo-bar\" aria-live=\"polite\">\n                <span id=\"undoMessage\">Action completed</span>\n                <button id=\"undoActionBtn\" type=\"button\">Undo</button>\n            </div>\n\n            <div class=\"recent-searches-header\">\n                <span class=\"recent-searches-icon\">⌚</span>\n                <h3 class=\"recent-searches-title\">Recent Searches</h3>\n            </div>\n            <div class=\"recent-searches-divider\"></div>\n            <ul id=\"historyList\"></ul>\n        </div>\n\n        <div class=\"history-sticky-footer\">\n            <div class=\"font-container\">\n                <select id=\"fontSizeMode\" aria-label=\"Font size\">\n                    <option value=\"0.9\">Font: Small (90%)</option>\n                    <option value=\"1\" selected>Font: Default (100%)</option>\n                    <option value=\"1.1\">Font: Medium (110%)</option>\n                    <option value=\"1.2\">Font: Large (120%)</option>\n                    <option value=\"1.3\">Font: XL (130%)</option>\n                </select>\n            </div>\n            <div class=\"theme-container\">\n                <select id=\"themeMode\" aria-label=\"Theme mode\">\n                    <option value=\"auto\">Theme: Auto</option>\n                    <option value=\"light\">Theme: Light</option>\n                    <option value=\"dark\">Theme: Dark</option>\n                </select>\n            </div>\n            <div class=\"sort-container\">\n                <select id=\"sortTabs\" aria-label=\"Sort tabs\">\n                    <option value=\"default\">Default Order</option>\n                    <option value=\"alphabetical\">Alphabetical</option>\n                    <option value=\"color\">By Color</option>\n                    <option value=\"recent\">Recently Used</option>\n                </select>\n            </div>\n            <label class=\"toggle-container\">\n                <span class=\"toggle-label-text\">\n                    Show floating button\n                </span>\n                <span class=\"switch\">\n                    <input type=\"checkbox\" id=\"toggleFloatingBtn\" checked>\n                    <span class=\"slider round\"></span>\n                </span>\n            </label>\n            <div id=\"popupVersion\" class=\"popup-version\" hidden></div>\n        </div>\n    </div>\n</div>";
+
   /* ==== src/utils/constants.js ==== */
 // Constants and Configuration
 const CONFIG = {
-    // LocalStorage keys
+    // chrome.storage.local keys
     STORAGE_KEYS: {
         HIDDEN_TABS: 'hiddenTabs',
         HISTORY_TABS: 'historyTabs',
-        BUTTON_VISIBLE: 'eaglexBtnVisible',
+        BUTTON_VISIBLE: 'floatingButtonVisible',
         POPUP_THEME_MODE: 'popupThemeMode',
-        POPUP_FONT_SCALE: 'popupFontScale'
+        POPUP_FONT_SCALE: 'popupFontScale',
+        // Per-spreadsheet "last opened" timestamp, used to prune stale data.
+        LAST_SEEN: 'lastSeen'
+    },
+
+    // Keys written by older builds. Read once for migration, then removed.
+    LEGACY_STORAGE_KEYS: {
+        BUTTON_VISIBLE: 'eaglexBtnVisible',
+        FAVORITE_TABS: 'favoriteTabs'
     },
 
     STORAGE_PREFIX: 'gstf',
+
+    // Set once page localStorage (used by builds before chrome.storage) has
+    // been migrated, so later loads never touch docs.google.com localStorage.
+    PAGE_STORAGE_MIGRATED_KEY: 'gstf:pageStorageMigrated',
+
+    // Per-spreadsheet data unused for this long is deleted on load.
+    SPREADSHEET_DATA_TTL_DAYS: 180,
 
     FONT_SCALE_OPTIONS: ['0.9', '1', '1.1', '1.2', '1.3'],
 
@@ -32,14 +50,7 @@ const CONFIG = {
     INIT_DELAY: 3000,
     STATS_UPDATE_DEBOUNCE: 200,
     MAX_HIDDEN_APPLY_ATTEMPTS: 40,
-    ALL_SHEETS_OBSERVE_MS: 60000,
-
-    // Z-Index layers
-    Z_INDEX: {
-        POPUP: 100000,
-        BUTTON: 99999,
-        HEADER: 1000
-    },
+    UNDO_TIMEOUT_MS: 5000,
 
     // Selectors
     SELECTORS: {
@@ -48,8 +59,14 @@ const CONFIG = {
         TAB_COLOR: '.docs-sheet-tab-color',
         ACTIVE_TAB: '.docs-sheet-active-tab',
         SHEET_BUTTON_BAR: '.docs-sheet-button-bar',
-        ALL_SHEETS_BTN: '.docs-sheet-button-bar .docs-sheet-menu-button, .docs-sheet-menu-button',
+        SHEET_MENU_BUTTON: '.docs-sheet-menu-button',
         CONTEXT_MENU: '.goog-menu'
+    },
+
+    // Class names Sheets puts on its own elements.
+    CLASSES: {
+        ACTIVE_TAB: 'docs-sheet-active-tab',
+        SHEET_MENU_BUTTON: 'docs-sheet-menu-button'
     },
 
     ALL_SHEETS_TOOLTIP_MARKERS: [
@@ -268,12 +285,29 @@ function getAllTabNames() {
 }
 
 /**
+ * Names that appear on more than one sheet tab, computed in one pass.
+ * Sheets normally rejects duplicate names, so this is usually empty; it only
+ * guards against a half-rendered tab bar.
+ * @param {string[]} [names]
+ * @returns {Set<string>}
+ */
+function getDuplicateTabNames(names = getAllTabNames()) {
+    const seen = new Set();
+    const duplicates = new Set();
+    names.forEach((name) => {
+        if (seen.has(name)) duplicates.add(name);
+        seen.add(name);
+    });
+    return duplicates;
+}
+
+/**
  * Check if a tab name is duplicated across sheet tabs
  * @param {string} tabName - Name to check
  * @returns {boolean} True if duplicate exists
  */
 function isDuplicateTabName(tabName) {
-    return getAllTabNames().filter((name) => name === tabName).length > 1;
+    return getDuplicateTabNames().has(tabName);
 }
 
 /**
@@ -342,7 +376,7 @@ function keepOneSheetTabVisible(hiddenSet) {
     if (named.length === 0) return null;
     if (named.some((tab) => !hiddenSet.has(getSheetTabName(tab)))) return null;
 
-    const keep = named.find((tab) => tab.classList?.contains("docs-sheet-active-tab")) || named[0];
+    const keep = named.find((tab) => tab.classList?.contains(CONFIG.CLASSES.ACTIVE_TAB)) || named[0];
     const name = getSheetTabName(keep);
     keep.style.display = "";
     hiddenSet.delete(name);
@@ -370,6 +404,22 @@ function applyHiddenTabsNow() {
         }
     });
     return true;
+}
+
+/**
+ * Make every sheet tab's display match the hidden set: hide names in it, show
+ * the rest. Unlike applyHiddenTabsNow this also un-hides, so use it only when
+ * the set is known to be complete (e.g. another tab changed storage).
+ * Keeps at least one tab visible.
+ * @param {Set<string>} hiddenSet
+ */
+function syncSheetTabsToHiddenSet(hiddenSet) {
+    getSheetTabs().forEach((tab) => {
+        const name = getSheetTabName(tab);
+        if (!name) return;
+        tab.style.display = hiddenSet.has(name) ? "none" : "";
+    });
+    keepOneSheetTabVisible(hiddenSet);
 }
 
 /**
@@ -423,7 +473,7 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 }
 
 function isAllSheetsButton(el) {
-    if (!el?.classList?.contains("docs-sheet-menu-button")) return false;
+    if (!el?.classList?.contains(CONFIG.CLASSES.SHEET_MENU_BUTTON)) return false;
 
     const label = `${el.getAttribute?.("data-tooltip") || ""} ${el.getAttribute?.("aria-label") || ""}`.toLowerCase();
     if ((CONFIG.ALL_SHEETS_TOOLTIP_MARKERS || []).some((marker) => label.includes(marker))) {
@@ -432,10 +482,11 @@ function isAllSheetsButton(el) {
 
     const bar = el.closest?.(CONFIG.SELECTORS.SHEET_BUTTON_BAR);
     if (!bar) return false;
-    return bar.querySelector(".docs-sheet-menu-button") === el;
+    return bar.querySelector(CONFIG.SELECTORS.SHEET_MENU_BUTTON) === el;
 }
 
-function shouldOpenPopupShortcut(event) {
+/** Ctrl/Cmd + S with no Shift/Alt, whether or not the key is auto-repeating. */
+function isOpenPopupChord(event) {
     return Boolean(
         event &&
         (event.ctrlKey || event.metaKey) &&
@@ -445,7 +496,21 @@ function shouldOpenPopupShortcut(event) {
     );
 }
 
-function getOpenPopupShortcutLabel(platform = typeof navigator !== "undefined" ? navigator.platform : "") {
+/**
+ * Whether this keydown should toggle the popup. Holding the keys auto-repeats
+ * keydown, which would make the popup flicker, so repeats do not count.
+ */
+function shouldOpenPopupShortcut(event) {
+    return isOpenPopupChord(event) && !event.repeat;
+}
+
+function getNavigatorPlatform() {
+    if (typeof navigator === "undefined") return "";
+    // navigator.platform is deprecated; prefer User-Agent Client Hints.
+    return navigator.userAgentData?.platform || navigator.platform || "";
+}
+
+function getOpenPopupShortcutLabel(platform = getNavigatorPlatform()) {
     return /Mac|iPhone|iPad|iPod/i.test(String(platform)) ? "Cmd + S" : "Ctrl + S";
 }
 
@@ -465,6 +530,7 @@ if (typeof module !== "undefined" && module.exports) {
         reconcileHiddenTabsWithDom,
         simulateClick,
         getAllTabNames,
+        getDuplicateTabNames,
         isDuplicateTabName,
         getActiveTabName,
         findSheetTabByName,
@@ -474,11 +540,14 @@ if (typeof module !== "undefined" && module.exports) {
         getHiddenTabsApplyState,
         keepOneSheetTabVisible,
         applyHiddenTabsNow,
+        syncSheetTabsToHiddenSet,
         showAllExtensionHiddenSheetTabs,
         startWatchingSheetTabsForHiddenState,
         applyHiddenTabsFromStorage,
         isAllSheetsButton,
+        isOpenPopupChord,
         shouldOpenPopupShortcut,
+        getNavigatorPlatform,
         getOpenPopupShortcutLabel
     };
 }
@@ -584,31 +653,69 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
   /* ==== src/content/storage.js ==== */
-// Extension storage: chrome.storage.local when available, localStorage in tests.
+// Extension storage.
+//
+// In the extension, chrome.storage.local is the only store. An in-memory cache
+// mirrors it so reads stay synchronous; chrome.storage.onChanged keeps that
+// cache current when another Sheets tab writes.
+// Page localStorage (docs.google.com) is read once, to migrate data from
+// builds older than chrome.storage, and never again after that.
+// Node tests run without `chrome`, and there localStorage is the store.
 
 const extensionStorageCache = new Map();
+const extensionStorageListeners = new Set();
+// Values this tab wrote whose onChanged event has not come back yet, per key.
+const pendingOwnWrites = new Map();
+const REMOVED = Symbol("removed");
+let storageChangeListenerAttached = false;
 
 function isChromeStorageAvailable() {
     return typeof chrome !== "undefined" && Boolean(chrome.storage?.local);
 }
 
-function listStorageKeys() {
-    const keys = new Set(extensionStorageCache.keys());
-    if (typeof localStorage === "undefined") return [...keys];
-    const length = localStorage.length || 0;
-    for (let i = 0; i < length; i += 1) {
-        const key = typeof localStorage.key === "function" ? localStorage.key(i) : null;
-        if (key) keys.add(key);
+function pageLocalStorage() {
+    try {
+        return typeof localStorage === "undefined" ? null : localStorage;
+    } catch (error) {
+        // Access can throw when the page blocks storage.
+        return null;
     }
-    return [...keys];
+}
+
+function listPageStorageKeys(store = pageLocalStorage()) {
+    if (!store) return [];
+    const keys = [];
+    const length = store.length || 0;
+    for (let i = 0; i < length; i += 1) {
+        const key = typeof store.key === "function" ? store.key(i) : null;
+        if (key) keys.push(key);
+    }
+    return keys;
+}
+
+function listStorageKeys() {
+    if (isChromeStorageAvailable()) return [...extensionStorageCache.keys()];
+    return listPageStorageKeys();
+}
+
+function logStorageError(action, key) {
+    const error = typeof chrome !== "undefined" ? chrome.runtime?.lastError : null;
+    if (error) {
+        console.warn(`Search Tabs: failed to ${action} storage key "${key}":`, error.message || error);
+    }
+}
+
+function rememberOwnWrite(key, value) {
+    if (!pendingOwnWrites.has(key)) pendingOwnWrites.set(key, []);
+    pendingOwnWrites.get(key).push(value);
 }
 
 function storageGetItem(key) {
-    if (extensionStorageCache.has(key)) {
-        return extensionStorageCache.get(key);
+    if (isChromeStorageAvailable()) {
+        return extensionStorageCache.has(key) ? extensionStorageCache.get(key) : null;
     }
     try {
-        return localStorage.getItem(key);
+        return pageLocalStorage()?.getItem(key) ?? null;
     } catch (error) {
         return null;
     }
@@ -616,68 +723,183 @@ function storageGetItem(key) {
 
 function storageSetItem(key, value) {
     const str = String(value);
-    extensionStorageCache.set(key, str);
     if (isChromeStorageAvailable()) {
-        chrome.storage.local.set({ [key]: str });
-        try {
-            localStorage.removeItem(key);
-        } catch (error) {
-            // Page storage may be blocked; chrome.storage is the source of truth.
-        }
+        // Skipping no-op writes means every write fires exactly one onChanged
+        // event, which is how this tab recognises (and ignores) its own writes.
+        if (extensionStorageCache.get(key) === str) return;
+        extensionStorageCache.set(key, str);
+        rememberOwnWrite(key, str);
+        chrome.storage.local.set({ [key]: str }, () => logStorageError("write", key));
         return;
     }
     try {
-        localStorage.setItem(key, str);
+        pageLocalStorage()?.setItem(key, str);
     } catch (error) {
-        console.warn("⚠️ Failed to write storage key:", key, error);
+        console.warn(`Search Tabs: failed to write storage key "${key}":`, error);
     }
 }
 
 function storageRemoveItem(key) {
-    extensionStorageCache.delete(key);
+    if (isChromeStorageAvailable()) {
+        if (!extensionStorageCache.has(key)) return;
+        extensionStorageCache.delete(key);
+        rememberOwnWrite(key, REMOVED);
+        chrome.storage.local.remove(key, () => logStorageError("remove", key));
+        return;
+    }
     try {
-        localStorage.removeItem(key);
+        pageLocalStorage()?.removeItem(key);
     } catch (error) {
         // Ignore missing or blocked page storage.
     }
-    if (isChromeStorageAvailable()) {
-        chrome.storage.local.remove(key);
+}
+
+function toCachedValue(value) {
+    if (typeof value === "string") return value;
+    // Older builds may have stored arrays directly.
+    if (Array.isArray(value)) return JSON.stringify(value);
+    return undefined;
+}
+
+/**
+ * Subscribe to keys changed by another tab (not by this one).
+ * @param {(keys: string[]) => void} listener
+ * @returns {() => void} unsubscribe
+ */
+function onExternalStorageChange(listener) {
+    extensionStorageListeners.add(listener);
+    return () => extensionStorageListeners.delete(listener);
+}
+
+/**
+ * chrome.storage.onChanged handler. Exported for tests.
+ * @param {Record<string, { newValue?: unknown }>} changes
+ * @param {string} areaName
+ * @returns {string[]} keys that changed in another tab
+ */
+function handleChromeStorageChanged(changes, areaName) {
+    if (areaName !== "local" || !changes) return [];
+
+    const external = [];
+    Object.entries(changes).forEach(([key, change]) => {
+        const next = "newValue" in (change || {}) ? toCachedValue(change.newValue) : undefined;
+        const pending = pendingOwnWrites.get(key);
+        if (pending?.length) {
+            const expected = pending[0];
+            const matches = expected === REMOVED ? next === undefined : expected === next;
+            if (matches) {
+                pending.shift();
+                if (!pending.length) pendingOwnWrites.delete(key);
+                return;
+            }
+            // Another tab wrote in between: our queued echoes are stale.
+            pendingOwnWrites.delete(key);
+        }
+
+        if (next === undefined) {
+            if (!extensionStorageCache.has(key)) return;
+            extensionStorageCache.delete(key);
+        } else {
+            if (extensionStorageCache.get(key) === next) return;
+            extensionStorageCache.set(key, next);
+        }
+        external.push(key);
+    });
+
+    if (external.length) {
+        extensionStorageListeners.forEach((listener) => {
+            try {
+                listener(external);
+            } catch (error) {
+                console.error("Search Tabs: storage change listener failed:", error);
+            }
+        });
+    }
+    return external;
+}
+
+function attachChromeStorageChangeListener() {
+    if (storageChangeListenerAttached || !isChromeStorageAvailable()) return false;
+    const onChanged = chrome.storage.onChanged;
+    if (!onChanged || typeof onChanged.addListener !== "function") return false;
+    onChanged.addListener(handleChromeStorageChanged);
+    storageChangeListenerAttached = true;
+    return true;
+}
+
+function isStringArrayJson(value) {
+    try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed) && parsed.every((item) => typeof item === "string");
+    } catch (error) {
+        return false;
     }
 }
 
-function migratePageLocalStorage() {
-    if (typeof localStorage === "undefined") return;
-    const known = new Set(Object.values(CONFIG.STORAGE_KEYS));
-    const prefix = `${CONFIG.STORAGE_PREFIX}:`;
-    const keys = [];
-    const length = localStorage.length || 0;
-    for (let i = 0; i < length; i += 1) {
-        const key = typeof localStorage.key === "function" ? localStorage.key(i) : null;
-        if (key && (key.startsWith(prefix) || known.has(key))) {
-            keys.push(key);
-        }
+/**
+ * Whether a page localStorage entry looks like data an older build wrote.
+ * Unprefixed names such as "hiddenTabs" are generic, so their value must also
+ * have the shape this extension used; anything else belongs to the page.
+ */
+function isLegacyPageStorageEntry(key, value) {
+    if (value == null) return false;
+    if (key.startsWith(`${CONFIG.STORAGE_PREFIX}:`)) return true;
+
+    const keys = CONFIG.STORAGE_KEYS;
+    const legacy = CONFIG.LEGACY_STORAGE_KEYS;
+    switch (key) {
+        case keys.HIDDEN_TABS:
+        case keys.HISTORY_TABS:
+        case legacy.FAVORITE_TABS:
+            return isStringArrayJson(value);
+        case legacy.BUTTON_VISIBLE:
+            return value === "true" || value === "false";
+        case keys.POPUP_THEME_MODE:
+            return CONFIG.THEME_MODES.includes(value);
+        case keys.POPUP_FONT_SCALE:
+            return CONFIG.FONT_SCALE_OPTIONS.includes(value);
+        default:
+            return false;
     }
-    keys.forEach((key) => {
-        const value = localStorage.getItem(key);
-        if (value != null && !extensionStorageCache.has(key)) {
-            extensionStorageCache.set(key, value);
-            if (isChromeStorageAvailable()) {
-                chrome.storage.local.set({ [key]: value });
-            }
+}
+
+/**
+ * Move this extension's entries out of page localStorage into chrome.storage.
+ * Runs once per browser profile; the marker key stops later loads from
+ * touching docs.google.com localStorage at all.
+ */
+function migratePageLocalStorage() {
+    if (!isChromeStorageAvailable()) return false;
+    if (extensionStorageCache.has(CONFIG.PAGE_STORAGE_MIGRATED_KEY)) return false;
+
+    const store = pageLocalStorage();
+    listPageStorageKeys(store).forEach((key) => {
+        let value = null;
+        try {
+            value = store.getItem(key);
+        } catch (error) {
+            return;
+        }
+        if (!isLegacyPageStorageEntry(key, value)) return;
+        if (!extensionStorageCache.has(key)) {
+            storageSetItem(key, value);
         }
         try {
-            localStorage.removeItem(key);
+            store.removeItem(key);
         } catch (error) {
             // Ignore.
         }
     });
+
+    storageSetItem(CONFIG.PAGE_STORAGE_MIGRATED_KEY, "true");
+    return true;
 }
 
 /**
  * Drop leftover favorite keys from older builds (feature removed).
  */
 function purgeRemovedFavoriteKeys() {
-    const legacyKey = "favoriteTabs";
+    const legacyKey = CONFIG.LEGACY_STORAGE_KEYS.FAVORITE_TABS;
     const scopedPrefix = `${CONFIG.STORAGE_PREFIX}:${legacyKey}:`;
     storageRemoveItem(legacyKey);
     listStorageKeys().forEach((key) => {
@@ -687,25 +909,99 @@ function purgeRemovedFavoriteKeys() {
     });
 }
 
+/**
+ * Rename the floating-button preference from its old key.
+ */
+function migrateLegacyButtonVisibleKey() {
+    const legacyKey = CONFIG.LEGACY_STORAGE_KEYS.BUTTON_VISIBLE;
+    const legacy = storageGetItem(legacyKey);
+    if (legacy == null) return false;
+    if (storageGetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE) == null) {
+        storageSetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE, legacy);
+    }
+    storageRemoveItem(legacyKey);
+    return true;
+}
+
+/**
+ * Parse "gstf:{baseKey}:{spreadsheetId}".
+ * @returns {{ baseKey: string, spreadsheetId: string } | null}
+ */
+function parseScopedKey(key) {
+    const parts = String(key).split(":");
+    if (parts.length !== 3 || parts[0] !== CONFIG.STORAGE_PREFIX || !parts[2]) return null;
+    return { baseKey: parts[1], spreadsheetId: parts[2] };
+}
+
+/**
+ * Record that the current spreadsheet was opened.
+ */
+function touchSpreadsheetLastSeen(now = Date.now(), spreadsheetId = getSpreadsheetId()) {
+    if (!spreadsheetId) return false;
+    storageSetItem(scopedStorageKey(CONFIG.STORAGE_KEYS.LAST_SEEN, spreadsheetId), String(now));
+    return true;
+}
+
+/**
+ * Delete per-spreadsheet data for spreadsheets not opened within the TTL.
+ * Spreadsheets with data but no timestamp (written before timestamps existed)
+ * are stamped now, so they expire one TTL from today if never opened again.
+ * @returns {string[]} spreadsheet ids whose data was removed
+ */
+function pruneStaleSpreadsheetData(now = Date.now()) {
+    const ttlMs = (CONFIG.SPREADSHEET_DATA_TTL_DAYS || 180) * 24 * 60 * 60 * 1000;
+    const lastSeenBase = CONFIG.STORAGE_KEYS.LAST_SEEN;
+    const keysById = new Map();
+
+    listStorageKeys().forEach((key) => {
+        const parsed = parseScopedKey(key);
+        if (!parsed) return;
+        if (!keysById.has(parsed.spreadsheetId)) keysById.set(parsed.spreadsheetId, []);
+        keysById.get(parsed.spreadsheetId).push(key);
+    });
+
+    const removed = [];
+    keysById.forEach((keys, spreadsheetId) => {
+        const lastSeenKey = scopedStorageKey(lastSeenBase, spreadsheetId);
+        const lastSeen = Number(storageGetItem(lastSeenKey));
+        if (!Number.isFinite(lastSeen) || lastSeen <= 0) {
+            storageSetItem(lastSeenKey, String(now));
+            return;
+        }
+        if (now - lastSeen > ttlMs) {
+            keys.forEach((key) => storageRemoveItem(key));
+            removed.push(spreadsheetId);
+        }
+    });
+    return removed;
+}
+
+function finishHydrate() {
+    migratePageLocalStorage();
+    purgeRemovedFavoriteKeys();
+    migrateLegacyButtonVisibleKey();
+    touchSpreadsheetLastSeen();
+    pruneStaleSpreadsheetData();
+}
+
 function hydrateExtensionStorage() {
     if (!isChromeStorageAvailable()) {
-        migratePageLocalStorage();
-        purgeRemovedFavoriteKeys();
+        finishHydrate();
         return Promise.resolve();
     }
 
+    attachChromeStorageChangeListener();
     return new Promise((resolve) => {
         chrome.storage.local.get(null, (items) => {
+            logStorageError("read", "*");
             Object.entries(items || {}).forEach(([key, value]) => {
-                if (typeof value === "string") {
-                    extensionStorageCache.set(key, value);
-                } else if (Array.isArray(value)) {
-                    // Older builds may have stored arrays directly.
-                    extensionStorageCache.set(key, JSON.stringify(value));
+                const cached = toCachedValue(value);
+                // Do not clobber a value this tab already wrote before hydrate.
+                if (cached !== undefined && !extensionStorageCache.has(key)) {
+                    extensionStorageCache.set(key, cached);
                 }
             });
-            migratePageLocalStorage();
-            purgeRemovedFavoriteKeys();
+            finishHydrate();
             resolve();
         });
     });
@@ -727,7 +1023,7 @@ function readJsonArray(key) {
         const parsed = JSON.parse(raw);
         return Array.isArray(parsed) ? parsed : null;
     } catch (error) {
-        console.warn("⚠️ Failed to parse storage key:", key, error);
+        console.warn(`Search Tabs: failed to parse storage key "${key}":`, error);
         return null;
     }
 }
@@ -790,6 +1086,7 @@ function hideTab(tabName) {
  */
 function showTab(tabName) {
     const hidden = getHiddenTabs();
+    if (!hidden.includes(tabName)) return;
     setHiddenTabs(hidden.filter((name) => name !== tabName));
 }
 
@@ -830,7 +1127,8 @@ function clearHistory() {
  * @returns {boolean} True if button should be visible
  */
 function isButtonVisible() {
-    const stored = storageGetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE);
+    const stored = storageGetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE)
+        ?? storageGetItem(CONFIG.LEGACY_STORAGE_KEYS.BUTTON_VISIBLE);
     return stored !== "false";
 }
 
@@ -840,6 +1138,7 @@ function isButtonVisible() {
  */
 function setButtonVisible(visible) {
     storageSetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE, String(visible));
+    storageRemoveItem(CONFIG.LEGACY_STORAGE_KEYS.BUTTON_VISIBLE);
 }
 
 function getThemeMode() {
@@ -869,6 +1168,7 @@ function setPopupFontScale(scale) {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         scopedStorageKey,
+        parseScopedKey,
         readJsonArray,
         getScopedTabNames,
         setScopedTabNames,
@@ -877,8 +1177,14 @@ if (typeof module !== "undefined" && module.exports) {
         storageSetItem,
         storageRemoveItem,
         hydrateExtensionStorage,
+        handleChromeStorageChanged,
+        onExternalStorageChange,
+        isLegacyPageStorageEntry,
         migratePageLocalStorage,
+        migrateLegacyButtonVisibleKey,
         purgeRemovedFavoriteKeys,
+        touchSpreadsheetLastSeen,
+        pruneStaleSpreadsheetData,
         getHiddenTabs,
         setHiddenTabs,
         hideTab,
@@ -900,7 +1206,7 @@ if (typeof module !== "undefined" && module.exports) {
 
 let popupSelectedIndex = 0;
 let allSheetsObserver = null;
-let allSheetsObserveTimer = null;
+let allSheetsBindScheduled = null;
 
 function applyPopupTheme(popup, mode = getThemeMode()) {
   if (!popup) return;
@@ -966,10 +1272,21 @@ function createSheetTabPopup() {
   return popup;
 }
 
+/**
+ * Popup markup. scripts/build-content.js inlines src/content/popup.html into
+ * the bundle as POPUP_HTML, so no web-accessible resource or fetch is needed
+ * (a web-accessible file would let any docs.google.com page detect the
+ * extension). Node tests set global.POPUP_HTML themselves.
+ * @returns {string}
+ */
+function getPopupHtml() {
+  return typeof POPUP_HTML === "string" ? POPUP_HTML : "";
+}
+
 function loadPopupHtml(popup) {
-  return fetch(chrome.runtime.getURL("src/content/popup.html"))
-    .then((response) => response.text())
+  return Promise.resolve(getPopupHtml())
     .then((html) => {
+      if (!html) throw new Error("Popup markup is missing from the bundle");
       popup.innerHTML = html;
       popup.dataset.ready = "true";
       popup.dataset.quickFilter = popup.dataset.quickFilter || "all";
@@ -987,7 +1304,7 @@ function toggleSheetTabsPopup() {
   if (!popup) {
     popup = createSheetTabPopup();
     loadPopupHtml(popup).catch((error) => {
-      console.error("❌ Error loading popup HTML:", error);
+      console.error("Search Tabs: failed to load the popup:", error);
     });
 
     document.addEventListener("keydown", (e) => {
@@ -995,12 +1312,13 @@ function toggleSheetTabsPopup() {
         hidePopup(popup);
       }
     });
+    document.addEventListener("mousedown", (e) => closePopupOnOutsidePress(popup, e), true);
 
     return true;
   }
 
   if (popup.dataset.ready !== "true") {
-    console.warn("⚠️ Popup HTML chưa load xong, vui lòng đợi...");
+    console.warn("Search Tabs: the popup is still loading.");
     return false;
   }
 
@@ -1013,6 +1331,33 @@ function toggleSheetTabsPopup() {
   applyPopupFontScale(popup);
   bindFloatingButtonToggle(popup);
   populatePopupContent(popup);
+  return true;
+}
+
+/**
+ * Whether a press lands on something that toggles the popup itself. Those
+ * handlers toggle on their own; closing here first would reopen it at once.
+ * Shift/Alt + All Sheets opens Sheets' native menu, so that one counts as outside.
+ */
+function isPopupTriggerTarget(target, event) {
+  if (!target || typeof target.closest !== "function") return false;
+  if (target.closest("#openSheetPopup")) return true;
+  if (event?.shiftKey || event?.altKey) return false;
+  const menuButton = target.closest(CONFIG.SELECTORS.SHEET_MENU_BUTTON);
+  return Boolean(menuButton) && isAllSheetsButton(menuButton);
+}
+
+/**
+ * Close the open popup when the user presses anywhere outside it.
+ * @returns {boolean} true if the popup was closed
+ */
+function closePopupOnOutsidePress(popup, event) {
+  if (!popup || popup.style.display !== "block") return false;
+  if (event && event.button != null && event.button !== 0) return false;
+  const target = event?.target;
+  if (!target || (typeof popup.contains === "function" && popup.contains(target))) return false;
+  if (isPopupTriggerTarget(target, event)) return false;
+  hidePopup(popup);
   return true;
 }
 
@@ -1128,6 +1473,9 @@ function bindAllSheetsButton(btn) {
 
   const onChromeEvent = (event) => {
     if (!event || (event.button != null && event.button !== 0)) return;
+    // Shift/Alt + click falls through to Sheets' native All Sheets menu, which
+    // is still needed to unhide sheets hidden with Sheets' own "Hide sheet".
+    if (event.shiftKey || event.altKey) return;
     // Capture phase runs before Sheets' own button listeners, so the native
     // sheet menu never opens and never takes the caret.
     suppressSheetChromeEvent(event);
@@ -1155,38 +1503,62 @@ function bindAllSheetsButton(btn) {
   return true;
 }
 
+function cancelScheduledAllSheetsBind() {
+  if (allSheetsBindScheduled == null) return;
+  if (allSheetsBindScheduled.type === "raf" && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(allSheetsBindScheduled.id);
+  } else {
+    clearTimeout(allSheetsBindScheduled.id);
+  }
+  allSheetsBindScheduled = null;
+}
+
 function stopAllSheetsObserver() {
   allSheetsObserver?.disconnect();
   allSheetsObserver = null;
-  if (allSheetsObserveTimer != null) {
-    clearTimeout(allSheetsObserveTimer);
-    allSheetsObserveTimer = null;
-  }
+  cancelScheduledAllSheetsBind();
 }
 
+function bindAllSheetsButtonsNow() {
+  let bound = 0;
+  document.querySelectorAll(CONFIG.SELECTORS.SHEET_MENU_BUTTON).forEach((btn) => {
+    if (isAllSheetsButton(btn) && bindAllSheetsButton(btn)) bound += 1;
+  });
+  return bound;
+}
+
+/**
+ * Run bindAllSheetsButtonsNow at most once per frame, however many mutation
+ * batches Sheets produces in between.
+ */
+function scheduleAllSheetsBind() {
+  if (allSheetsBindScheduled != null) return false;
+  const run = () => {
+    allSheetsBindScheduled = null;
+    bindAllSheetsButtonsNow();
+  };
+  allSheetsBindScheduled = typeof requestAnimationFrame === "function"
+    ? { type: "raf", id: requestAnimationFrame(run) }
+    : { type: "timeout", id: setTimeout(run, 16) };
+  return true;
+}
+
+/**
+ * Bind the All Sheets button now and whenever Sheets re-renders it.
+ * The observer stays for the whole session (Sheets can rebuild the tab bar at
+ * any time, e.g. on resize); the per-frame throttle keeps it cheap.
+ */
 function attachPopupTriggerToAllSheetsButton() {
   if (typeof document === "undefined" || !document.body) return;
 
-  const tryBind = () => {
-    document.querySelectorAll(".docs-sheet-menu-button").forEach((btn) => {
-      if (isAllSheetsButton(btn)) {
-        bindAllSheetsButton(btn);
-      }
-    });
-  };
-
   stopAllSheetsObserver();
-  tryBind();
+  bindAllSheetsButtonsNow();
 
-  allSheetsObserver = new MutationObserver(tryBind);
+  allSheetsObserver = new MutationObserver(scheduleAllSheetsBind);
   allSheetsObserver.observe(document.body, {
     childList: true,
     subtree: true,
   });
-
-  allSheetsObserveTimer = setTimeout(() => {
-    stopAllSheetsObserver();
-  }, CONFIG.ALL_SHEETS_OBSERVE_MS);
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -1199,11 +1571,17 @@ if (typeof module !== "undefined" && module.exports) {
     showPopup,
     getSheetTabPopup,
     createSheetTabPopup,
+    getPopupHtml,
+    loadPopupHtml,
+    isPopupTriggerTarget,
+    closePopupOnOutsidePress,
     toggleSheetTabsPopup,
     bindAllSheetsButton,
     holdSearchInputFocus,
     stopHoldingSearchInputFocus: () => searchFocusHoldCleanup(),
     stopAllSheetsObserver,
+    scheduleAllSheetsBind,
+    bindAllSheetsButtonsNow,
     attachPopupTriggerToAllSheetsButton
   };
 }
@@ -1218,7 +1596,7 @@ function bindPopupHandlers(popup) {
 }
 
 function bindFloatingButtonToggle(popup) {
-  const toggleBtn = popup?.querySelector("#toggleEagleXBtn");
+  const toggleBtn = popup?.querySelector("#toggleFloatingBtn");
   if (!toggleBtn) return false;
 
   const syncToggle = () => {
@@ -1294,7 +1672,7 @@ function refreshTabListView(popup) {
     if (!notFound) {
       notFound = document.createElement("li");
       notFound.id = "tabNotFound";
-      notFound.textContent = "🔍 Not found this Sheet";
+      notFound.textContent = "🔍 No sheet matches your search";
       notFound.style.textAlign = "center";
       notFound.style.padding = "20px";
       notFound.style.color = "#888";
@@ -1472,12 +1850,70 @@ function renderHistoryList(popup, historyList) {
       if (elTab) {
         activateSheetTab(elTab, tabName, popup);
       } else {
-        alert("Not found in this Sheet!");
+        showPopupNotice(popup, `"${tabName}" is not in this spreadsheet anymore.`);
       }
     });
 
     historyList.appendChild(li);
   });
+}
+
+/**
+ * Show a short message in the popup's undo bar (no Undo button).
+ * Falls back to the console before the bar is wired up.
+ */
+function showPopupNotice(popup, message) {
+  if (typeof popup?._showNotice === "function") {
+    popup._showNotice(message);
+    return true;
+  }
+  console.warn(`Search Tabs: ${message}`);
+  return false;
+}
+
+/**
+ * Parse a computed CSS colour ("rgb(r, g, b)" / "rgba(r, g, b, a)").
+ * @returns {{ hue: number, saturation: number, lightness: number } | null}
+ *   null when the tab has no colour (missing indicator or fully transparent).
+ */
+function parseTabColor(color) {
+  const match = String(color || "").match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/i);
+  if (!match) return null;
+  const alphaRaw = match[4];
+  const alpha = alphaRaw == null
+    ? 1
+    : alphaRaw.endsWith("%") ? parseFloat(alphaRaw) / 100 : parseFloat(alphaRaw);
+  if (alpha === 0) return null;
+
+  const [r, g, b] = [match[1], match[2], match[3]].map((v) => Number(v) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const lightness = (max + min) / 2;
+  const delta = max - min;
+  if (delta === 0) return { hue: 0, saturation: 0, lightness };
+
+  const saturation = delta / (1 - Math.abs(2 * lightness - 1));
+  let hue;
+  if (max === r) hue = ((g - b) / delta) % 6;
+  else if (max === g) hue = (b - r) / delta + 2;
+  else hue = (r - g) / delta + 4;
+  hue = (hue * 60 + 360) % 360;
+  return { hue, saturation, lightness };
+}
+
+/**
+ * Order for "By Color": coloured tabs by hue (greys after the rainbow, then
+ * by lightness), tabs without a colour last, ties by name.
+ */
+function compareTabColors(colorA, colorB) {
+  const a = parseTabColor(colorA);
+  const b = parseTabColor(colorB);
+  if (!a || !b) return (a ? 0 : 1) - (b ? 0 : 1);
+  const greyA = a.saturation < 0.08;
+  const greyB = b.saturation < 0.08;
+  if (greyA !== greyB) return greyA ? 1 : -1;
+  if (!greyA && Math.round(a.hue) !== Math.round(b.hue)) return a.hue - b.hue;
+  return a.lightness - b.lightness;
 }
 
 function sortTabItems(items, sortType = "default") {
@@ -1491,9 +1927,10 @@ function sortTabItems(items, sortType = "default") {
 
     case "color":
       return list.sort((a, b) => {
-        const colorA = a.dataset?.tabColor || a.querySelector("span")?.style.color || "black";
-        const colorB = b.dataset?.tabColor || b.querySelector("span")?.style.color || "black";
-        return colorA.localeCompare(colorB);
+        const colorA = a.dataset?.tabColor || a.querySelector("span")?.style.color || "";
+        const colorB = b.dataset?.tabColor || b.querySelector("span")?.style.color || "";
+        return compareTabColors(colorA, colorB) ||
+          getListItemName(a).toLowerCase().localeCompare(getListItemName(b).toLowerCase());
       });
 
     case "recent": {
@@ -1581,8 +2018,10 @@ function ensureBulkActions(popup, searchInput) {
     undoTimer = setTimeout(() => {
       undoBar.classList.remove("show");
       lastUndoHiddenTabs = null;
-    }, 5000);
+    }, CONFIG.UNDO_TIMEOUT_MS);
   };
+
+  popup._showNotice = (message) => showUndo(message, null, { allowUndo: false });
 
   undoActionBtn?.addEventListener("click", () => {
     if (!lastUndoHiddenTabs) return;
@@ -1613,7 +2052,7 @@ function ensureBulkActions(popup, searchInput) {
     );
 
     const currentHidden = new Set(getHiddenTabs());
-    if (activeName) currentHidden.delete(activeName);
+    currentHidden.delete(activeName);
 
     visibleLis.forEach((li) => {
       const name = getListItemName(li);
@@ -1689,13 +2128,13 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     index,
     isHidden = false,
     isActive = false,
-    color = "black",
-    missingFromBar = false
+    color = "",
+    missingFromBar = false,
+    isDuplicate = false
   } = options;
 
   const li = document.createElement("li");
   const textColor = isHidden ? "var(--ui-text-muted)" : "var(--ui-text)";
-  const isDuplicate = !missingFromBar && isDuplicateTabName(tabText);
 
   if (isDuplicate) {
     li.style.borderLeft = "3px solid #ff9800";
@@ -1709,7 +2148,13 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   const colorDot = document.createElement("span");
   colorDot.className = "tab-color-dot";
   colorDot.textContent = "●";
-  colorDot.style.color = color;
+  // Tabs without a colour get a hollow dot instead of a misleading black one.
+  if (parseTabColor(color)) {
+    colorDot.style.color = color;
+  } else {
+    colorDot.textContent = "○";
+    colorDot.style.color = "var(--ui-text-muted)";
+  }
 
   const nameEl = document.createElement("strong");
   nameEl.className = "tab-name";
@@ -1755,15 +2200,17 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
   applyHiddenTabsFromStorage();
 
   const renderedNames = new Set();
+  const sheetTabs = getSheetTabs();
+  // One pass over the names instead of re-scanning the tab bar per row.
+  const duplicateNames = getDuplicateTabNames(sheetTabs.map((tab) => getSheetTabName(tab)).filter(Boolean));
 
-  getSheetTabs().forEach((tab, index) => {
-    const tabName = tab.querySelector(CONFIG.SELECTORS.TAB_NAME);
-    const colorIndicator = tab.querySelector(CONFIG.SELECTORS.TAB_COLOR);
-    const tabText = tabName?.textContent.trim() || "";
+  sheetTabs.forEach((tab, index) => {
+    const tabText = getSheetTabName(tab);
     if (!tabText) return;
+    const colorIndicator = tab.querySelector(CONFIG.SELECTORS.TAB_COLOR);
 
     renderedNames.add(tabText);
-    let color = "black";
+    let color = "";
     if (colorIndicator) {
       color = window.getComputedStyle(colorIndicator).backgroundColor;
     }
@@ -1773,7 +2220,8 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       tabText,
       index,
       isHidden: hiddenSet.has(tabText) || isExtensionHiddenTabElement(tab),
-      isActive: tab.classList.contains("docs-sheet-active-tab"),
+      isActive: tab.classList.contains(CONFIG.CLASSES.ACTIVE_TAB),
+      isDuplicate: duplicateNames.has(tabText),
       color
     });
   });
@@ -1783,7 +2231,7 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
     if (!tabText || renderedNames.has(tabText)) return;
     appendTabListItem(popup, tabList, updateStats, {
       tabText,
-      index: renderedNames.size,
+      index: sheetTabs.length + renderedNames.size,
       isHidden: true,
       missingFromBar: true
     });
@@ -1796,7 +2244,7 @@ function populatePopupContent(popup) {
   const searchInput = popup.querySelector("#searchTabs");
 
   if (!tabList || !searchInput) {
-    console.error("❌ Popup elements not found");
+    console.error("Search Tabs: popup elements not found.");
     return;
   }
 
@@ -1828,6 +2276,9 @@ if (typeof module !== "undefined" && module.exports) {
     updateListItemHiddenState,
     syncTabListFromHiddenSet,
     renderHistoryList,
+    showPopupNotice,
+    parseTabColor,
+    compareTabColors,
     sortTabItems,
     bindSortHandler,
     ensureBulkActions,
@@ -1866,13 +2317,49 @@ function addPopupButton() {
 }
 
 function onOpenPopupShortcut(event) {
-  if (!shouldOpenPopupShortcut(event)) return false;
+  if (!isOpenPopupChord(event)) return false;
+  // Also swallow auto-repeats, or Chrome's "Save page" dialog would open.
   event.preventDefault();
+  if (!shouldOpenPopupShortcut(event)) return false;
   toggleSheetTabsPopup();
   return true;
 }
 
 document.addEventListener("keydown", onOpenPopupShortcut);
+
+/**
+ * Another Sheets tab changed storage: bring this tab in line with it.
+ * @param {string[]} keys
+ */
+function onStorageChangedInOtherTab(keys) {
+  if (!Array.isArray(keys) || keys.length === 0) return;
+
+  const hiddenKey = scopedStorageKey(CONFIG.STORAGE_KEYS.HIDDEN_TABS);
+  if (keys.includes(hiddenKey)) {
+    const hiddenSet = new Set(getHiddenTabs());
+    const popup = typeof getSheetTabPopup === "function" ? getSheetTabPopup() : null;
+    if (popup && popup.dataset?.ready === "true" && popup.style.display === "block") {
+      syncTabListFromHiddenSet(hiddenSet, popup.querySelector("#searchTabs"), popup._updateStats);
+    } else {
+      syncSheetTabsToHiddenSet(hiddenSet);
+    }
+  }
+
+  if (keys.includes(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE)) {
+    addPopupButton();
+  }
+
+  const popup = typeof getSheetTabPopup === "function" ? getSheetTabPopup() : null;
+  if (popup && popup.dataset?.ready === "true") {
+    if (keys.includes(CONFIG.STORAGE_KEYS.POPUP_THEME_MODE)) applyPopupTheme(popup);
+    if (keys.includes(CONFIG.STORAGE_KEYS.POPUP_FONT_SCALE)) applyPopupFontScale(popup);
+    if (keys.includes(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE)) bindFloatingButtonToggle(popup);
+  }
+}
+
+if (typeof onExternalStorageChange === "function") {
+  onExternalStorageChange(onStorageChangedInOtherTab);
+}
 
 function bootExtensionUi() {
   addPopupButton();
@@ -1906,8 +2393,25 @@ if (typeof document !== "undefined") {
   }
 }
 
-window.addEventListener("load", () => {
+function scheduleBootAfterSheetsReady() {
   setTimeout(bootExtensionAfterSheetsReady, CONFIG.INIT_DELAY);
+}
+
+// Chrome injects content scripts at document_idle, which can be after
+// window.onload. Waiting for "load" then would never bind the All Sheets hook.
+if (typeof document !== "undefined" && document.readyState === "complete") {
+  scheduleBootAfterSheetsReady();
+} else {
+  window.addEventListener("load", scheduleBootAfterSheetsReady, { once: true });
+}
+
+window.addEventListener("pagehide", () => {
+  if (typeof stopAllSheetsObserver === "function") stopAllSheetsObserver();
+});
+
+// Coming back from the back/forward cache: pagehide stopped the observers.
+window.addEventListener("pageshow", (event) => {
+  if (event && event.persisted) bootExtensionAfterSheetsReady();
 });
 
 if (typeof module !== "undefined" && module.exports) {
@@ -1915,6 +2419,7 @@ if (typeof module !== "undefined" && module.exports) {
     applyFloatingButtonVisibility,
     addPopupButton,
     onOpenPopupShortcut,
+    onStorageChangedInOtherTab,
     bootExtensionUi,
     bootExtensionAfterSheetsReady
   };
