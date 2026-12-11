@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.5.3**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
+Chrome extension (Manifest V3, **v3.6.0**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -20,6 +20,8 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 - Bulk actions: `Hide Visible`, `Show Hidden`.
 - Undo bar for bulk actions (restore previous hidden state).
 - Real-time stats: total, hidden, visible.
+- Hidden tabs stay in sync across browser tabs showing the same spreadsheet.
+- Hiding is visual only: it hides the tab in your tab bar, not the sheet itself.
 
 ### Filters
 - Quick filters: `All`, `Visible`, `Hidden`.
@@ -29,7 +31,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 - Sort by:
   - Default order (sheet order)
   - Alphabetical
-  - Color
+  - Color (by hue; tabs without a colour last)
   - Recently used
 - Recent history list (up to 10 items), scoped per spreadsheet.
 
@@ -42,7 +44,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 
 ### Shortcuts
 - `Ctrl + S` / `Cmd + S`: open popup (plain chord only; Shift/Alt modifiers are ignored).
-- `Esc`: close popup.
+- `Esc` or a click outside the popup: close it.
 
 ## Installation
 
@@ -53,13 +55,35 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 4. Click **Load unpacked**.
 5. Select the project folder.
 
-The shipped content script is the committed IIFE bundle `src/content/content.bundle.js`. After editing any file under `src/utils/` or `src/content/*.js` (except the bundle), rebuild before reloading the extension:
+## Development
+
+Requires Node.js 20 or later. There are no npm dependencies, so no `npm install` is needed.
+
+The shipped content script is the committed IIFE bundle `src/content/content.bundle.js`; it also embeds `src/content/popup.html`. After editing any file under `src/utils/`, `src/content/*.js` or `popup.html`, rebuild before reloading the extension:
 
 ```bash
-node scripts/build-content.js
+npm run build
 ```
 
-Node unit tests still `require` the individual source modules; they do not load the bundle.
+Run the tests (they `require` the individual source modules, not the bundle):
+
+```bash
+npm test
+```
+
+Check that the committed bundle matches the sources (CI runs this too):
+
+```bash
+npm run check:bundle
+```
+
+Build the Chrome Web Store upload. It writes `dist/search-tabs-<version>.zip` with runtime files only:
+
+```bash
+npm run package
+```
+
+Every push and pull request runs these steps in GitHub Actions (`.github/workflows/ci.yml`).
 
 ## Usage
 
@@ -67,6 +91,7 @@ Node unit tests still `require` the individual source modules; they do not load 
 - Press `Ctrl + S` / `Cmd + S`.
 - Click the floating `All Tabs` button.
 - Click Google Sheets’ **All Sheets** button (extension hooks it; works across several UI locales). The search field takes focus.
+- **Shift + click** (or Alt + click) on All Sheets opens Sheets’ own menu instead, e.g. to unhide a sheet hidden with Sheets’ “Hide sheet”.
 
 ### Daily Workflow
 1. Open popup.
@@ -86,20 +111,23 @@ Google-Sheets-Tab-Finder/
 │   │   ├── popup-ui.js          # Popup shell, theme/font, version, All Sheets hook
 │   │   ├── popup-events.js      # Search, filters, settings handlers
 │   │   ├── popup-content.js     # Tab list, history, sort, bulk actions
-│   │   ├── popup.html
-│   │   └── storage.js           # chrome.storage.local + legacy migrate
+│   │   ├── popup.html           # Inlined into the bundle at build time
+│   │   └── storage.js           # chrome.storage.local, cross-tab sync, migration, pruning
 │   ├── styles/
-│   │   ├── popup.css            # Popup UI, themes, font scaling, scoped scrollbars
+│   │   ├── popup.css            # Popup UI and themes; every selector scoped to #sheetTabPopup
 │   │   └── button.css           # Floating button styles
 │   └── utils/
 │       ├── constants.js
 │       ├── helpers.js
 │       └── search.js
 ├── scripts/
-│   └── build-content.js         # Concatenate sources into content.bundle.js
+│   ├── build-content.js         # Concatenate sources into content.bundle.js
+│   └── package.js               # Build dist/*.zip for the Chrome Web Store
+├── .github/workflows/ci.yml     # Bundle check, tests, package
 ├── icons/
 ├── tests/
 ├── manifest.json
+├── package.json                 # npm scripts only (no dependencies)
 ├── CHANGELOG.md
 ├── LICENSE
 └── README.md
@@ -107,7 +135,11 @@ Google-Sheets-Tab-Finder/
 
 ## Storage
 
-Source of truth is `chrome.storage.local` (Manifest V3 `storage` permission). On boot, `hydrateExtensionStorage()` loads all keys into an in-memory cache, then migrates leftover page `localStorage` keys once and removes them from the page.
+Source of truth is `chrome.storage.local` (Manifest V3 `storage` permission). On boot, `hydrateExtensionStorage()` loads all keys into an in-memory cache. `chrome.storage.onChanged` keeps that cache current when another Sheets tab writes.
+
+Builds before chrome.storage kept data in the page's `localStorage`. That data is migrated once per browser profile, then a marker key (`gstf:pageStorageMigrated`) stops the extension from touching `docs.google.com` localStorage again. Unprefixed names such as `hiddenTabs` are migrated only when their value has the shape this extension wrote.
+
+Data for a spreadsheet not opened for 180 days is deleted on load.
 
 Tab lists are scoped per spreadsheet. UI prefs are global across Sheets:
 
@@ -115,9 +147,12 @@ Tab lists are scoped per spreadsheet. UI prefs are global across Sheets:
 |-----|--------|---------|
 | `gstf:hiddenTabs:{spreadsheetId}` | Per spreadsheet | Hidden tab names. Unscoped `hiddenTabs` migrates to the first spreadsheet that reads it, then is removed. |
 | `gstf:historyTabs:{spreadsheetId}` | Per spreadsheet | Recent tab names (max 10). |
-| `eaglexBtnVisible` | Global | Floating button visibility (`"true"` / `"false"`). |
+| `gstf:lastSeen:{spreadsheetId}` | Per spreadsheet | Last time the spreadsheet was opened (ms), used for pruning. |
+| `floatingButtonVisible` | Global | Floating button visibility (`"true"` / `"false"`). Renamed from `eaglexBtnVisible`, which is migrated. |
 | `popupThemeMode` | Global | `auto` \| `light` \| `dark`. |
 | `popupFontScale` | Global | `0.9` \| `1` \| `1.1` \| `1.2` \| `1.3`. |
+
+Hidden tabs are stored by name, so renaming a hidden tab (for example by a collaborator) leaves the old name behind. It appears in the list as “hidden — not in tab bar”; click it to clear it.
 
 Published spreadsheet URLs (`/spreadsheets/d/e/{id}`) use a distinct storage id so they do not collide with id `e`. Node tests without `chrome` fall back to `localStorage` only.
 
@@ -128,9 +163,11 @@ Published spreadsheet URLs (`/spreadsheets/d/e/{id}`) use a distinct storage id 
 - `storage`
   - Required for `chrome.storage.local` (hide / history / prefs).
 
+No web-accessible resources: the popup markup is bundled into the content script, so web pages cannot detect that the extension is installed by probing for its files.
+
 ## Browser Support
 
-- Chrome (Manifest V3)
+- Chrome 111 or later (Manifest V3; the CSS uses `color-mix()`)
 - Edge (Chromium)
 - Brave
 - Other Chromium-based browsers

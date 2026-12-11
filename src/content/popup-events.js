@@ -7,7 +7,7 @@ function bindPopupHandlers(popup) {
 }
 
 function bindFloatingButtonToggle(popup) {
-  const toggleBtn = popup?.querySelector("#toggleEagleXBtn");
+  const toggleBtn = popup?.querySelector("#toggleFloatingBtn");
   if (!toggleBtn) return false;
 
   const syncToggle = () => {
@@ -83,7 +83,7 @@ function refreshTabListView(popup) {
     if (!notFound) {
       notFound = document.createElement("li");
       notFound.id = "tabNotFound";
-      notFound.textContent = "🔍 Not found this Sheet";
+      notFound.textContent = "🔍 No sheet matches your search";
       notFound.style.textAlign = "center";
       notFound.style.padding = "20px";
       notFound.style.color = "#888";

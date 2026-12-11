@@ -1,3 +1,4 @@
+const test = require("node:test");
 const assert = require("assert");
 const path = require("path");
 
@@ -141,13 +142,12 @@ function testClearHistoryDoesNotRestoreLegacy() {
   assert.deepStrictEqual(afterReload.getHistoryTabs(), []);
 }
 
-testSpreadsheetIdParsing();
-testStorageIsScopedPerSpreadsheet();
-testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty();
-testPurgeRemovesLeftoverFavoriteKeys();
-testLeftoverLegacyIgnoredWhenAnyScopedExists();
-testCorruptJsonDoesNotThrow();
-testHistorySurvivesReloadWithoutClear();
-testClearHistoryDoesNotRestoreLegacy();
+test("testSpreadsheetIdParsing", testSpreadsheetIdParsing);
+test("testStorageIsScopedPerSpreadsheet", testStorageIsScopedPerSpreadsheet);
+test("testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty", testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty);
+test("testPurgeRemovesLeftoverFavoriteKeys", testPurgeRemovesLeftoverFavoriteKeys);
+test("testLeftoverLegacyIgnoredWhenAnyScopedExists", testLeftoverLegacyIgnoredWhenAnyScopedExists);
+test("testCorruptJsonDoesNotThrow", testCorruptJsonDoesNotThrow);
+test("testHistorySurvivesReloadWithoutClear", testHistorySurvivesReloadWithoutClear);
+test("testClearHistoryDoesNotRestoreLegacy", testClearHistoryDoesNotRestoreLegacy);
 
-console.log("high-severity tests passed");

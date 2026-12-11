@@ -5,6 +5,36 @@ All notable changes to the Google Sheets Tab Finder extension will be documented
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.0] - 2026-12-11
+
+### Fixed
+- Popup styles no longer leak into Google Sheets. Every selector in `popup.css` is scoped to `#sheetTabPopup`, theme variables live on the popup and floating button instead of `:root`, and the entrance animation is renamed `gstf-slideIn`.
+- Two browser tabs on the same spreadsheet no longer overwrite each other's hidden tabs or history. Storage now follows `chrome.storage.onChanged`, and a change made in one tab shows up in the other right away.
+- Opening the popup on large spreadsheets is faster: duplicate-name detection runs once instead of re-scanning the tab bar for every row.
+- The All Sheets button stays hooked for the whole session, even if Sheets re-renders it after the first minute. Re-binding is throttled to once per animation frame.
+- Holding Ctrl/Cmd+S no longer makes the popup flicker (repeats are still swallowed so Chrome's Save dialog stays shut).
+- The All Sheets hook now binds even when Chrome injects the content script after `window.onload`, which `document_idle` allows.
+- Rows for hidden tabs that are missing from the tab bar no longer share an index with real tabs.
+
+### Changed
+- Shift + click (or Alt + click) on All Sheets opens Sheets' native menu, which is still needed for sheets hidden with Sheets' own "Hide sheet".
+- Clicking outside the popup closes it.
+- A recent tab that no longer exists shows a message in the popup instead of a browser `alert()`.
+- "By Color" sorts by hue, then greys, then tabs without a colour; tabs without a colour show a hollow dot.
+- The popup markup is bundled into the content script. `web_accessible_resources` is gone, so pages cannot detect the extension by probing for its files.
+- Page `localStorage` is migrated once per profile and never touched again. Generic legacy keys are migrated only when their value has the shape this extension wrote.
+- Data for spreadsheets not opened for 180 days is deleted on load.
+- The floating-button preference is renamed from `eaglexBtnVisible` to `floatingButtonVisible` (migrated automatically).
+- Requires Chrome 111 or later (`minimum_chrome_version`).
+- Console messages are in English and prefixed with "Search Tabs:".
+
+### Development
+- `package.json` with `build`, `check:bundle`, `test` and `package` scripts (no dependencies).
+- Tests run on `node:test`, so each case reports on its own; new tests cover CSS scoping, cross-tab sync, migration, pruning, colour sort, the All Sheets pass-through, click-outside and packaging.
+- `npm run package` builds `dist/search-tabs-<version>.zip` from an allowlist of runtime files.
+- GitHub Actions CI checks the bundle, runs the tests on Node 20 and 22, and uploads the zip.
+- Removed the empty `requirement/` page and the finished `CODE_REVIEW*.md` notes (still in git history).
+
 ## [3.5.3] - 2026-12-02
 
 ### Fixed

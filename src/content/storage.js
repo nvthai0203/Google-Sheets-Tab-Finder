@@ -1,28 +1,66 @@
-// Extension storage: chrome.storage.local when available, localStorage in tests.
+// Extension storage.
+//
+// In the extension, chrome.storage.local is the only store. An in-memory cache
+// mirrors it so reads stay synchronous; chrome.storage.onChanged keeps that
+// cache current when another Sheets tab writes.
+// Page localStorage (docs.google.com) is read once, to migrate data from
+// builds older than chrome.storage, and never again after that.
+// Node tests run without `chrome`, and there localStorage is the store.
 
 const extensionStorageCache = new Map();
+const extensionStorageListeners = new Set();
+// Values this tab wrote whose onChanged event has not come back yet, per key.
+const pendingOwnWrites = new Map();
+const REMOVED = Symbol("removed");
+let storageChangeListenerAttached = false;
 
 function isChromeStorageAvailable() {
     return typeof chrome !== "undefined" && Boolean(chrome.storage?.local);
 }
 
-function listStorageKeys() {
-    const keys = new Set(extensionStorageCache.keys());
-    if (typeof localStorage === "undefined") return [...keys];
-    const length = localStorage.length || 0;
-    for (let i = 0; i < length; i += 1) {
-        const key = typeof localStorage.key === "function" ? localStorage.key(i) : null;
-        if (key) keys.add(key);
+function pageLocalStorage() {
+    try {
+        return typeof localStorage === "undefined" ? null : localStorage;
+    } catch (error) {
+        // Access can throw when the page blocks storage.
+        return null;
     }
-    return [...keys];
+}
+
+function listPageStorageKeys(store = pageLocalStorage()) {
+    if (!store) return [];
+    const keys = [];
+    const length = store.length || 0;
+    for (let i = 0; i < length; i += 1) {
+        const key = typeof store.key === "function" ? store.key(i) : null;
+        if (key) keys.push(key);
+    }
+    return keys;
+}
+
+function listStorageKeys() {
+    if (isChromeStorageAvailable()) return [...extensionStorageCache.keys()];
+    return listPageStorageKeys();
+}
+
+function logStorageError(action, key) {
+    const error = typeof chrome !== "undefined" ? chrome.runtime?.lastError : null;
+    if (error) {
+        console.warn(`Search Tabs: failed to ${action} storage key "${key}":`, error.message || error);
+    }
+}
+
+function rememberOwnWrite(key, value) {
+    if (!pendingOwnWrites.has(key)) pendingOwnWrites.set(key, []);
+    pendingOwnWrites.get(key).push(value);
 }
 
 function storageGetItem(key) {
-    if (extensionStorageCache.has(key)) {
-        return extensionStorageCache.get(key);
+    if (isChromeStorageAvailable()) {
+        return extensionStorageCache.has(key) ? extensionStorageCache.get(key) : null;
     }
     try {
-        return localStorage.getItem(key);
+        return pageLocalStorage()?.getItem(key) ?? null;
     } catch (error) {
         return null;
     }
@@ -30,68 +68,183 @@ function storageGetItem(key) {
 
 function storageSetItem(key, value) {
     const str = String(value);
-    extensionStorageCache.set(key, str);
     if (isChromeStorageAvailable()) {
-        chrome.storage.local.set({ [key]: str });
-        try {
-            localStorage.removeItem(key);
-        } catch (error) {
-            // Page storage may be blocked; chrome.storage is the source of truth.
-        }
+        // Skipping no-op writes means every write fires exactly one onChanged
+        // event, which is how this tab recognises (and ignores) its own writes.
+        if (extensionStorageCache.get(key) === str) return;
+        extensionStorageCache.set(key, str);
+        rememberOwnWrite(key, str);
+        chrome.storage.local.set({ [key]: str }, () => logStorageError("write", key));
         return;
     }
     try {
-        localStorage.setItem(key, str);
+        pageLocalStorage()?.setItem(key, str);
     } catch (error) {
-        console.warn("⚠️ Failed to write storage key:", key, error);
+        console.warn(`Search Tabs: failed to write storage key "${key}":`, error);
     }
 }
 
 function storageRemoveItem(key) {
-    extensionStorageCache.delete(key);
+    if (isChromeStorageAvailable()) {
+        if (!extensionStorageCache.has(key)) return;
+        extensionStorageCache.delete(key);
+        rememberOwnWrite(key, REMOVED);
+        chrome.storage.local.remove(key, () => logStorageError("remove", key));
+        return;
+    }
     try {
-        localStorage.removeItem(key);
+        pageLocalStorage()?.removeItem(key);
     } catch (error) {
         // Ignore missing or blocked page storage.
     }
-    if (isChromeStorageAvailable()) {
-        chrome.storage.local.remove(key);
+}
+
+function toCachedValue(value) {
+    if (typeof value === "string") return value;
+    // Older builds may have stored arrays directly.
+    if (Array.isArray(value)) return JSON.stringify(value);
+    return undefined;
+}
+
+/**
+ * Subscribe to keys changed by another tab (not by this one).
+ * @param {(keys: string[]) => void} listener
+ * @returns {() => void} unsubscribe
+ */
+function onExternalStorageChange(listener) {
+    extensionStorageListeners.add(listener);
+    return () => extensionStorageListeners.delete(listener);
+}
+
+/**
+ * chrome.storage.onChanged handler. Exported for tests.
+ * @param {Record<string, { newValue?: unknown }>} changes
+ * @param {string} areaName
+ * @returns {string[]} keys that changed in another tab
+ */
+function handleChromeStorageChanged(changes, areaName) {
+    if (areaName !== "local" || !changes) return [];
+
+    const external = [];
+    Object.entries(changes).forEach(([key, change]) => {
+        const next = "newValue" in (change || {}) ? toCachedValue(change.newValue) : undefined;
+        const pending = pendingOwnWrites.get(key);
+        if (pending?.length) {
+            const expected = pending[0];
+            const matches = expected === REMOVED ? next === undefined : expected === next;
+            if (matches) {
+                pending.shift();
+                if (!pending.length) pendingOwnWrites.delete(key);
+                return;
+            }
+            // Another tab wrote in between: our queued echoes are stale.
+            pendingOwnWrites.delete(key);
+        }
+
+        if (next === undefined) {
+            if (!extensionStorageCache.has(key)) return;
+            extensionStorageCache.delete(key);
+        } else {
+            if (extensionStorageCache.get(key) === next) return;
+            extensionStorageCache.set(key, next);
+        }
+        external.push(key);
+    });
+
+    if (external.length) {
+        extensionStorageListeners.forEach((listener) => {
+            try {
+                listener(external);
+            } catch (error) {
+                console.error("Search Tabs: storage change listener failed:", error);
+            }
+        });
+    }
+    return external;
+}
+
+function attachChromeStorageChangeListener() {
+    if (storageChangeListenerAttached || !isChromeStorageAvailable()) return false;
+    const onChanged = chrome.storage.onChanged;
+    if (!onChanged || typeof onChanged.addListener !== "function") return false;
+    onChanged.addListener(handleChromeStorageChanged);
+    storageChangeListenerAttached = true;
+    return true;
+}
+
+function isStringArrayJson(value) {
+    try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed) && parsed.every((item) => typeof item === "string");
+    } catch (error) {
+        return false;
     }
 }
 
-function migratePageLocalStorage() {
-    if (typeof localStorage === "undefined") return;
-    const known = new Set(Object.values(CONFIG.STORAGE_KEYS));
-    const prefix = `${CONFIG.STORAGE_PREFIX}:`;
-    const keys = [];
-    const length = localStorage.length || 0;
-    for (let i = 0; i < length; i += 1) {
-        const key = typeof localStorage.key === "function" ? localStorage.key(i) : null;
-        if (key && (key.startsWith(prefix) || known.has(key))) {
-            keys.push(key);
-        }
+/**
+ * Whether a page localStorage entry looks like data an older build wrote.
+ * Unprefixed names such as "hiddenTabs" are generic, so their value must also
+ * have the shape this extension used; anything else belongs to the page.
+ */
+function isLegacyPageStorageEntry(key, value) {
+    if (value == null) return false;
+    if (key.startsWith(`${CONFIG.STORAGE_PREFIX}:`)) return true;
+
+    const keys = CONFIG.STORAGE_KEYS;
+    const legacy = CONFIG.LEGACY_STORAGE_KEYS;
+    switch (key) {
+        case keys.HIDDEN_TABS:
+        case keys.HISTORY_TABS:
+        case legacy.FAVORITE_TABS:
+            return isStringArrayJson(value);
+        case legacy.BUTTON_VISIBLE:
+            return value === "true" || value === "false";
+        case keys.POPUP_THEME_MODE:
+            return CONFIG.THEME_MODES.includes(value);
+        case keys.POPUP_FONT_SCALE:
+            return CONFIG.FONT_SCALE_OPTIONS.includes(value);
+        default:
+            return false;
     }
-    keys.forEach((key) => {
-        const value = localStorage.getItem(key);
-        if (value != null && !extensionStorageCache.has(key)) {
-            extensionStorageCache.set(key, value);
-            if (isChromeStorageAvailable()) {
-                chrome.storage.local.set({ [key]: value });
-            }
+}
+
+/**
+ * Move this extension's entries out of page localStorage into chrome.storage.
+ * Runs once per browser profile; the marker key stops later loads from
+ * touching docs.google.com localStorage at all.
+ */
+function migratePageLocalStorage() {
+    if (!isChromeStorageAvailable()) return false;
+    if (extensionStorageCache.has(CONFIG.PAGE_STORAGE_MIGRATED_KEY)) return false;
+
+    const store = pageLocalStorage();
+    listPageStorageKeys(store).forEach((key) => {
+        let value = null;
+        try {
+            value = store.getItem(key);
+        } catch (error) {
+            return;
+        }
+        if (!isLegacyPageStorageEntry(key, value)) return;
+        if (!extensionStorageCache.has(key)) {
+            storageSetItem(key, value);
         }
         try {
-            localStorage.removeItem(key);
+            store.removeItem(key);
         } catch (error) {
             // Ignore.
         }
     });
+
+    storageSetItem(CONFIG.PAGE_STORAGE_MIGRATED_KEY, "true");
+    return true;
 }
 
 /**
  * Drop leftover favorite keys from older builds (feature removed).
  */
 function purgeRemovedFavoriteKeys() {
-    const legacyKey = "favoriteTabs";
+    const legacyKey = CONFIG.LEGACY_STORAGE_KEYS.FAVORITE_TABS;
     const scopedPrefix = `${CONFIG.STORAGE_PREFIX}:${legacyKey}:`;
     storageRemoveItem(legacyKey);
     listStorageKeys().forEach((key) => {
@@ -101,25 +254,99 @@ function purgeRemovedFavoriteKeys() {
     });
 }
 
+/**
+ * Rename the floating-button preference from its old key.
+ */
+function migrateLegacyButtonVisibleKey() {
+    const legacyKey = CONFIG.LEGACY_STORAGE_KEYS.BUTTON_VISIBLE;
+    const legacy = storageGetItem(legacyKey);
+    if (legacy == null) return false;
+    if (storageGetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE) == null) {
+        storageSetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE, legacy);
+    }
+    storageRemoveItem(legacyKey);
+    return true;
+}
+
+/**
+ * Parse "gstf:{baseKey}:{spreadsheetId}".
+ * @returns {{ baseKey: string, spreadsheetId: string } | null}
+ */
+function parseScopedKey(key) {
+    const parts = String(key).split(":");
+    if (parts.length !== 3 || parts[0] !== CONFIG.STORAGE_PREFIX || !parts[2]) return null;
+    return { baseKey: parts[1], spreadsheetId: parts[2] };
+}
+
+/**
+ * Record that the current spreadsheet was opened.
+ */
+function touchSpreadsheetLastSeen(now = Date.now(), spreadsheetId = getSpreadsheetId()) {
+    if (!spreadsheetId) return false;
+    storageSetItem(scopedStorageKey(CONFIG.STORAGE_KEYS.LAST_SEEN, spreadsheetId), String(now));
+    return true;
+}
+
+/**
+ * Delete per-spreadsheet data for spreadsheets not opened within the TTL.
+ * Spreadsheets with data but no timestamp (written before timestamps existed)
+ * are stamped now, so they expire one TTL from today if never opened again.
+ * @returns {string[]} spreadsheet ids whose data was removed
+ */
+function pruneStaleSpreadsheetData(now = Date.now()) {
+    const ttlMs = (CONFIG.SPREADSHEET_DATA_TTL_DAYS || 180) * 24 * 60 * 60 * 1000;
+    const lastSeenBase = CONFIG.STORAGE_KEYS.LAST_SEEN;
+    const keysById = new Map();
+
+    listStorageKeys().forEach((key) => {
+        const parsed = parseScopedKey(key);
+        if (!parsed) return;
+        if (!keysById.has(parsed.spreadsheetId)) keysById.set(parsed.spreadsheetId, []);
+        keysById.get(parsed.spreadsheetId).push(key);
+    });
+
+    const removed = [];
+    keysById.forEach((keys, spreadsheetId) => {
+        const lastSeenKey = scopedStorageKey(lastSeenBase, spreadsheetId);
+        const lastSeen = Number(storageGetItem(lastSeenKey));
+        if (!Number.isFinite(lastSeen) || lastSeen <= 0) {
+            storageSetItem(lastSeenKey, String(now));
+            return;
+        }
+        if (now - lastSeen > ttlMs) {
+            keys.forEach((key) => storageRemoveItem(key));
+            removed.push(spreadsheetId);
+        }
+    });
+    return removed;
+}
+
+function finishHydrate() {
+    migratePageLocalStorage();
+    purgeRemovedFavoriteKeys();
+    migrateLegacyButtonVisibleKey();
+    touchSpreadsheetLastSeen();
+    pruneStaleSpreadsheetData();
+}
+
 function hydrateExtensionStorage() {
     if (!isChromeStorageAvailable()) {
-        migratePageLocalStorage();
-        purgeRemovedFavoriteKeys();
+        finishHydrate();
         return Promise.resolve();
     }
 
+    attachChromeStorageChangeListener();
     return new Promise((resolve) => {
         chrome.storage.local.get(null, (items) => {
+            logStorageError("read", "*");
             Object.entries(items || {}).forEach(([key, value]) => {
-                if (typeof value === "string") {
-                    extensionStorageCache.set(key, value);
-                } else if (Array.isArray(value)) {
-                    // Older builds may have stored arrays directly.
-                    extensionStorageCache.set(key, JSON.stringify(value));
+                const cached = toCachedValue(value);
+                // Do not clobber a value this tab already wrote before hydrate.
+                if (cached !== undefined && !extensionStorageCache.has(key)) {
+                    extensionStorageCache.set(key, cached);
                 }
             });
-            migratePageLocalStorage();
-            purgeRemovedFavoriteKeys();
+            finishHydrate();
             resolve();
         });
     });
@@ -141,7 +368,7 @@ function readJsonArray(key) {
         const parsed = JSON.parse(raw);
         return Array.isArray(parsed) ? parsed : null;
     } catch (error) {
-        console.warn("⚠️ Failed to parse storage key:", key, error);
+        console.warn(`Search Tabs: failed to parse storage key "${key}":`, error);
         return null;
     }
 }
@@ -204,6 +431,7 @@ function hideTab(tabName) {
  */
 function showTab(tabName) {
     const hidden = getHiddenTabs();
+    if (!hidden.includes(tabName)) return;
     setHiddenTabs(hidden.filter((name) => name !== tabName));
 }
 
@@ -244,7 +472,8 @@ function clearHistory() {
  * @returns {boolean} True if button should be visible
  */
 function isButtonVisible() {
-    const stored = storageGetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE);
+    const stored = storageGetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE)
+        ?? storageGetItem(CONFIG.LEGACY_STORAGE_KEYS.BUTTON_VISIBLE);
     return stored !== "false";
 }
 
@@ -254,6 +483,7 @@ function isButtonVisible() {
  */
 function setButtonVisible(visible) {
     storageSetItem(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE, String(visible));
+    storageRemoveItem(CONFIG.LEGACY_STORAGE_KEYS.BUTTON_VISIBLE);
 }
 
 function getThemeMode() {
@@ -283,6 +513,7 @@ function setPopupFontScale(scale) {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         scopedStorageKey,
+        parseScopedKey,
         readJsonArray,
         getScopedTabNames,
         setScopedTabNames,
@@ -291,8 +522,14 @@ if (typeof module !== "undefined" && module.exports) {
         storageSetItem,
         storageRemoveItem,
         hydrateExtensionStorage,
+        handleChromeStorageChanged,
+        onExternalStorageChange,
+        isLegacyPageStorageEntry,
         migratePageLocalStorage,
+        migrateLegacyButtonVisibleKey,
         purgeRemovedFavoriteKeys,
+        touchSpreadsheetLastSeen,
+        pruneStaleSpreadsheetData,
         getHiddenTabs,
         setHiddenTabs,
         hideTab,
