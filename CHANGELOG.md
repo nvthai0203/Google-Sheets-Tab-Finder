@@ -5,6 +5,11 @@ All notable changes to the Google Sheets Tab Finder extension will be documented
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Development
+- Pushing a `v*` tag publishes a GitHub release: `.github/workflows/release.yml` checks the tag against `manifest.json`, runs the tests, builds the zip and attaches it. Notes come from this file (`scripts/release-notes.js`).
+
 ## [3.6.1] - 2026-12-14
 
 ### Fixed

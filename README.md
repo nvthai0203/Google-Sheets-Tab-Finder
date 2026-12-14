@@ -87,6 +87,23 @@ npm run package
 
 Every push and pull request runs these steps in GitHub Actions (`.github/workflows/ci.yml`).
 
+### Releasing
+
+1. Bump `version` in both `manifest.json` and `package.json`, add a `## [x.y.z] - date` section to `CHANGELOG.md`, run `npm run build`, and merge to `main`.
+2. Tag that commit and push the tag:
+
+```bash
+git tag v3.6.2
+```
+
+```bash
+git push origin v3.6.2
+```
+
+`.github/workflows/release.yml` then checks that the tag matches the manifest version, runs the bundle check and tests, builds the zip and publishes a GitHub release. The notes come from the version's CHANGELOG section, plus any versions released since the previous tag that had no tag of their own. Preview them with `npm run release-notes -- v3.6.2 v3.6.1`.
+
+Uploading the zip to the Chrome Web Store is still a manual step.
+
 ## Usage
 
 ### Open Popup
@@ -124,8 +141,11 @@ Google-Sheets-Tab-Finder/
 │       └── search.js
 ├── scripts/
 │   ├── build-content.js         # Concatenate sources into content.bundle.js
-│   └── package.js               # Build dist/*.zip for the Chrome Web Store
-├── .github/workflows/ci.yml     # Bundle check, tests, package
+│   ├── package.js               # Build dist/*.zip for the Chrome Web Store
+│   └── release-notes.js         # GitHub release notes from CHANGELOG.md
+├── .github/workflows/
+│   ├── ci.yml                   # Bundle check, tests, package
+│   └── release.yml              # On a v* tag: test, package, publish a GitHub release
 ├── icons/
 ├── tests/
 ├── manifest.json

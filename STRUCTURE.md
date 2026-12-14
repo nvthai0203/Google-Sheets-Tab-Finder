@@ -24,8 +24,9 @@ Google-Sheets-Tab-Finder/
 │       └── search.js
 ├── scripts/
 │   ├── build-content.js      # Builds content.bundle.js (--check to verify)
-│   └── package.js            # Builds dist/search-tabs-<version>.zip
-├── .github/workflows/ci.yml
+│   ├── package.js            # Builds dist/search-tabs-<version>.zip
+│   └── release-notes.js      # Release notes for a version from CHANGELOG.md
+├── .github/workflows/        # ci.yml (every push/PR), release.yml (v* tags)
 ├── icons/
 ├── tests/
 ├── manifest.json
@@ -57,6 +58,10 @@ Edit the modules under `src/utils/` and `src/content/` (not the bundle). Node te
 ## Styles
 
 `popup.css` and `button.css` are injected into every Google Sheets page. Every selector must start with `#sheetTabPopup` or `#openSheetPopup`, theme variables are declared on those two elements (not `:root`), and keyframes use a `gstf-` prefix. `tests/css-scope.test.js` enforces this.
+
+## Releases
+
+Pushing a tag `v<version>` runs `.github/workflows/release.yml`. It fails unless the tag equals `manifest.json`'s version (and `package.json` agrees), then runs the bundle check and tests, builds the zip and publishes a GitHub release with notes from `scripts/release-notes.js`. Re-running it on an existing release refreshes the notes and the zip.
 
 ## Packaging
 
@@ -100,3 +105,4 @@ Edit the modules under `src/utils/` and `src/content/` (not the bundle). Node te
 | `search.js` | Fuzzy scoring and quick-filter list refresh |
 | `build-content.js` | Concatenate sources into `content.bundle.js` |
 | `package.js` | Zip runtime files for the Chrome Web Store |
+| `release-notes.js` | Build GitHub release notes from `CHANGELOG.md` |
