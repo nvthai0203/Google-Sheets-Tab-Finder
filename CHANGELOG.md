@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Development
 - Pushing a `v*` tag publishes a GitHub release: `.github/workflows/release.yml` checks the tag against `manifest.json`, runs the tests, builds the zip and attaches it. Notes come from this file (`scripts/release-notes.js`).
+- The release workflow also sets the release title when the release was created by hand first. Before, such a release kept an empty title (as v3.6.1 did).
 
 ## [3.6.1] - 2026-12-14
 

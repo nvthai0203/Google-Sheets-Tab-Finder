@@ -76,3 +76,17 @@ test("the current manifest version has release notes", () => {
   const changelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
   assert.doesNotThrow(() => notes.buildReleaseNotes(changelog, version));
 });
+
+test("the release workflow titles the release on both create and edit", () => {
+  const yml = fs.readFileSync(path.join(__dirname, "../.github/workflows/release.yml"), "utf8");
+  const command = (name) => {
+    const start = yml.indexOf(`gh release ${name} `);
+    assert.ok(start >= 0, `gh release ${name} is missing`);
+    // The command runs until the first line that does not end in a backslash.
+    const lines = yml.slice(start).split("\n");
+    const end = lines.findIndex((line) => !line.trimEnd().endsWith("\\"));
+    return lines.slice(0, end + 1).join("\n");
+  };
+  assert.match(command("create"), /--title "\$GITHUB_REF_NAME"/);
+  assert.match(command("edit"), /--title "\$GITHUB_REF_NAME"/, "a hand-made release may have no title");
+});

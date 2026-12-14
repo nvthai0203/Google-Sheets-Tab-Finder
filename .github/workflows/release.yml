@@ -61,8 +61,11 @@ jobs:
         run: |
           ZIP="dist/search-tabs-${GITHUB_REF_NAME#v}.zip"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            # Re-run, or a release made by hand first: refresh notes and zip.
-            gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
+            # Re-run, or a release made by hand first (possibly with no title):
+            # set the title, refresh notes and zip.
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "$GITHUB_REF_NAME" \
+              --notes-file release-notes.md
             gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber
           else
             gh release create "$GITHUB_REF_NAME" "$ZIP" \
