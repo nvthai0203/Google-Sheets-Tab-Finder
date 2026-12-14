@@ -6,8 +6,18 @@ function applyFloatingButtonVisibility(button) {
   return button;
 }
 
+/**
+ * The manifest matches every docs.google.com/spreadsheets/* URL, including the
+ * Sheets home page and published/read-only views, which have no tab bar.
+ * The UI (button, shortcut, All Sheets hook) runs only in the editor.
+ */
+function isExtensionUiPage() {
+  return typeof isSpreadsheetEditorPage !== "function" || isSpreadsheetEditorPage();
+}
+
 function addPopupButton() {
   if (typeof document === "undefined" || !document.body) return null;
+  if (!isExtensionUiPage()) return null;
   const existing = document.getElementById("openSheetPopup");
   if (existing) {
     existing.textContent = `All Tabs (${getOpenPopupShortcutLabel()})`;
@@ -26,6 +36,8 @@ function addPopupButton() {
 }
 
 function onOpenPopupShortcut(event) {
+  // Elsewhere (e.g. Sheets home) leave Ctrl/Cmd+S to the page and browser.
+  if (!isExtensionUiPage()) return false;
   if (!isOpenPopupChord(event)) return false;
   // Also swallow auto-repeats, or Chrome's "Save page" dialog would open.
   event.preventDefault();
@@ -70,11 +82,23 @@ if (typeof onExternalStorageChange === "function") {
   onExternalStorageChange(onStorageChangedInOtherTab);
 }
 
+function onContextLost() {
+  const popup = typeof getSheetTabPopup === "function" ? getSheetTabPopup() : null;
+  if (popup && popup.dataset?.ready === "true" && popup.style.display === "block") {
+    showContextLostNoticeIfNeeded(popup);
+  }
+}
+
+if (typeof onExtensionContextLost === "function") {
+  onExtensionContextLost(onContextLost);
+}
+
 function bootExtensionUi() {
   addPopupButton();
 }
 
 function bootExtensionAfterSheetsReady() {
+  if (!isExtensionUiPage()) return;
   addPopupButton();
   applyHiddenTabsFromStorage();
   attachPopupTriggerToAllSheetsButton();
@@ -127,6 +151,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     applyFloatingButtonVisibility,
     addPopupButton,
+    isExtensionUiPage,
     onOpenPopupShortcut,
     onStorageChangedInOtherTab,
     bootExtensionUi,

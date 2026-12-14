@@ -5,6 +5,15 @@ All notable changes to the Google Sheets Tab Finder extension will be documented
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.1] - 2026-12-14
+
+### Fixed
+- After the extension updates, Sheets tabs that were already open keep working. Chrome makes every storage call throw "Extension context invalidated" in those tabs; the extension now catches that, keeps changes in memory and asks you in the popup to reload the page. Before, clicking a hidden tab or using Hide Visible/Show Hidden failed with an error.
+- Typing a search and pressing Enter opens the best match. Selection used to start on the active sheet whenever it matched, so Enter just reopened the current sheet.
+- Enter and the arrow keys no longer act on the list while an input method (Vietnamese, Japanese, Chinese…) is still composing text.
+- Ctrl/Cmd+S opens the popup on non-Latin keyboard layouts (Russian, Greek, Arabic…). Latin layouts such as AZERTY and Dvorak still follow the letter printed on the key.
+- The floating button and Ctrl/Cmd+S only take effect in the spreadsheet editor, not on the Sheets home page, published pages or read-only previews.
+
 ## [3.6.0] - 2026-12-11
 
 ### Fixed

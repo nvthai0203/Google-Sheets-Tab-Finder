@@ -62,6 +62,31 @@ function bindPopupSettings(popup) {
   }
 }
 
+/**
+ * Row that keyboard focus (selected-tab) starts on.
+ * With a search query, the best match (row 0), so Enter opens it.
+ * Without one, the real Sheets active tab when it is listed, so the list does
+ * not look like it has a second "active" row.
+ * @param {HTMLElement[]} ordered rows in display order
+ * @param {string} query
+ * @returns {number}
+ */
+function getInitialSelectedIndex(ordered, query) {
+  if (!isBlankSearchQuery(query)) return 0;
+  const activeIndex = ordered.findIndex((li) => li.classList?.contains?.("active-tab-item"));
+  return activeIndex >= 0 ? activeIndex : 0;
+}
+
+/**
+ * Whether a keydown belongs to an IME composition (Vietnamese, Japanese,
+ * Chinese… input methods). Enter there commits the typed text; it must not
+ * also open a tab. keyCode 229 covers browsers that fire keydown before
+ * setting isComposing.
+ */
+function isImeKeyEvent(event) {
+  return Boolean(event && (event.isComposing || event.keyCode === 229));
+}
+
 function refreshTabListView(popup) {
   const searchInput = popup.querySelector("#searchTabs");
   const tabListEl = popup.querySelector("#tabList");
@@ -94,10 +119,7 @@ function refreshTabListView(popup) {
     notFound.remove();
   }
 
-  // Keyboard focus (selected-tab) should follow the real Sheets active tab when
-  // it is in the visible list — not always row 0, which looked like a second "active".
-  const activeIndex = ordered.findIndex((li) => li.classList?.contains?.("active-tab-item"));
-  popupSelectedIndex = activeIndex >= 0 ? activeIndex : 0;
+  popupSelectedIndex = getInitialSelectedIndex(ordered, q);
   if (ordered.length > 0) {
     ordered.forEach((li) => li.classList.remove("selected-tab"));
     const focused = ordered[popupSelectedIndex];
@@ -119,6 +141,8 @@ function bindSearchHandlers(popup) {
   });
 
   searchInput.addEventListener("keydown", (e) => {
+    if (isImeKeyEvent(e)) return;
+
     const visibleItems = [
       ...document.querySelectorAll("#sheetTabPopup #tabList li"),
     ].filter((li) => li.style.display !== "none" && li.id !== "tabNotFound");
@@ -170,6 +194,8 @@ if (typeof module !== "undefined" && module.exports) {
     bindPopupHandlers,
     bindFloatingButtonToggle,
     bindPopupSettings,
+    getInitialSelectedIndex,
+    isImeKeyEvent,
     refreshTabListView,
     bindSearchHandlers,
     bindQuickFilters

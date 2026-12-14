@@ -1,6 +1,6 @@
 {
   "name": "google-sheets-tab-finder",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "private": true,
   "description": "Chrome extension to search, sort and hide Google Sheets tabs.",
   "license": "MIT",
