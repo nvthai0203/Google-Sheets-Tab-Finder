@@ -17,6 +17,22 @@ function getSpreadsheetId(pathname = typeof location !== "undefined" ? location.
     return match[1];
 }
 
+// Spreadsheet pages that show a document but no editable tab bar.
+const NON_EDITOR_PAGES = new Set(["htmlview", "preview", "pubhtml", "pub", "copy", "export"]);
+
+/**
+ * Whether the URL is a spreadsheet opened in the Sheets editor, the only page
+ * with a sheet tab bar. False for the Sheets home/file list (/spreadsheets/u/0/),
+ * published pages (/d/e/{id}/pubhtml) and read-only renders (htmlview, preview).
+ * @param {string} [pathname]
+ * @returns {boolean}
+ */
+function isSpreadsheetEditorPage(pathname = typeof location !== "undefined" ? location.pathname : "") {
+    const match = String(pathname).match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9-_]+)(?:\/([^/?#]*))?/);
+    if (!match || match[1] === "e") return false;
+    return !NON_EDITOR_PAGES.has((match[2] || "").toLowerCase());
+}
+
 /**
  * Normalize text by converting to lowercase and removing Vietnamese diacritics.
  * Maps đ/Đ to d before stripping combining marks.
@@ -375,6 +391,21 @@ function isAllSheetsButton(el) {
     return bar.querySelector(CONFIG.SELECTORS.SHEET_MENU_BUTTON) === el;
 }
 
+/**
+ * Whether the pressed key means "S" for the shortcut.
+ * Latin layouts (QWERTY, AZERTY, Dvorak…) go by event.key, so the shortcut
+ * follows the letter printed on the key. Non-Latin layouts (Russian, Greek,
+ * Arabic…) report a non-Latin event.key such as "ы"; there the physical
+ * S position (event.code "KeyS") is used, as browsers do for Ctrl+S itself.
+ */
+function isOpenPopupKey(event) {
+    const shortcut = CONFIG.SHORTCUTS.OPEN_POPUP;
+    const key = String(event?.key || "").toLowerCase();
+    if (key === shortcut) return true;
+    if (/^[a-z]$/.test(key)) return false;
+    return event?.code === `Key${shortcut.toUpperCase()}`;
+}
+
 /** Ctrl/Cmd + S with no Shift/Alt, whether or not the key is auto-repeating. */
 function isOpenPopupChord(event) {
     return Boolean(
@@ -382,7 +413,7 @@ function isOpenPopupChord(event) {
         (event.ctrlKey || event.metaKey) &&
         !event.shiftKey &&
         !event.altKey &&
-        String(event.key || "").toLowerCase() === CONFIG.SHORTCUTS.OPEN_POPUP
+        isOpenPopupKey(event)
     );
 }
 
@@ -408,6 +439,7 @@ function getOpenPopupShortcutLabel(platform = getNavigatorPlatform()) {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         getSpreadsheetId,
+        isSpreadsheetEditorPage,
         normalize,
         debounce,
         getTabsContainer,
@@ -435,6 +467,7 @@ if (typeof module !== "undefined" && module.exports) {
         startWatchingSheetTabsForHiddenState,
         applyHiddenTabsFromStorage,
         isAllSheetsButton,
+        isOpenPopupKey,
         isOpenPopupChord,
         shouldOpenPopupShortcut,
         getNavigatorPlatform,

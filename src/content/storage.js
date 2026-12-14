@@ -6,6 +6,12 @@
 // Page localStorage (docs.google.com) is read once, to migrate data from
 // builds older than chrome.storage, and never again after that.
 // Node tests run without `chrome`, and there localStorage is the store.
+//
+// When the extension is updated or reloaded, Chrome keeps the old content
+// script running in tabs that are already open, but every chrome.* call then
+// throws "Extension context invalidated". Storage calls catch that, switch to
+// memory-only mode (the page keeps working, changes are not saved) and tell
+// onExtensionContextLost listeners so the popup can ask for a reload.
 
 const extensionStorageCache = new Map();
 const extensionStorageListeners = new Set();
@@ -13,6 +19,8 @@ const extensionStorageListeners = new Set();
 const pendingOwnWrites = new Map();
 const REMOVED = Symbol("removed");
 let storageChangeListenerAttached = false;
+let extensionContextLost = false;
+const contextLostListeners = new Set();
 
 function isChromeStorageAvailable() {
     return typeof chrome !== "undefined" && Boolean(chrome.storage?.local);
@@ -50,6 +58,61 @@ function logStorageError(action, key) {
     }
 }
 
+function isExtensionContextLost() {
+    return extensionContextLost;
+}
+
+/**
+ * Subscribe to the extension context being lost (extension updated/reloaded
+ * while this page stayed open). Fires at most once.
+ * @param {() => void} listener
+ * @returns {() => void} unsubscribe
+ */
+function onExtensionContextLost(listener) {
+    contextLostListeners.add(listener);
+    return () => contextLostListeners.delete(listener);
+}
+
+function markExtensionContextLost(error) {
+    if (extensionContextLost) return;
+    extensionContextLost = true;
+    pendingOwnWrites.clear();
+    console.warn(
+        "Search Tabs: the extension was updated or reloaded. Reload this page to keep saving changes.",
+        error?.message || error || ""
+    );
+    contextLostListeners.forEach((listener) => {
+        try {
+            listener();
+        } catch (listenerError) {
+            console.error("Search Tabs: context-lost listener failed:", listenerError);
+        }
+    });
+}
+
+/**
+ * Run a chrome.* call. Returns false (and never throws) when the extension
+ * context is gone; the caller keeps working from the in-memory cache.
+ * @param {string} action
+ * @param {string} key
+ * @param {() => void} call
+ * @returns {boolean} whether the call was made
+ */
+function callChrome(action, key, call) {
+    if (extensionContextLost) return false;
+    try {
+        call();
+        return true;
+    } catch (error) {
+        if (/context invalidated/i.test(String(error?.message || error))) {
+            markExtensionContextLost(error);
+        } else {
+            console.warn(`Search Tabs: failed to ${action} storage key "${key}":`, error?.message || error);
+        }
+        return false;
+    }
+}
+
 function rememberOwnWrite(key, value) {
     if (!pendingOwnWrites.has(key)) pendingOwnWrites.set(key, []);
     pendingOwnWrites.get(key).push(value);
@@ -73,8 +136,11 @@ function storageSetItem(key, value) {
         // event, which is how this tab recognises (and ignores) its own writes.
         if (extensionStorageCache.get(key) === str) return;
         extensionStorageCache.set(key, str);
-        rememberOwnWrite(key, str);
-        chrome.storage.local.set({ [key]: str }, () => logStorageError("write", key));
+        const sent = callChrome("write", key, () => {
+            chrome.storage.local.set({ [key]: str }, () => logStorageError("write", key));
+        });
+        // onChanged fires asynchronously, so recording after the call is safe.
+        if (sent) rememberOwnWrite(key, str);
         return;
     }
     try {
@@ -88,8 +154,10 @@ function storageRemoveItem(key) {
     if (isChromeStorageAvailable()) {
         if (!extensionStorageCache.has(key)) return;
         extensionStorageCache.delete(key);
-        rememberOwnWrite(key, REMOVED);
-        chrome.storage.local.remove(key, () => logStorageError("remove", key));
+        const sent = callChrome("remove", key, () => {
+            chrome.storage.local.remove(key, () => logStorageError("remove", key));
+        });
+        if (sent) rememberOwnWrite(key, REMOVED);
         return;
     }
     try {
@@ -167,9 +235,10 @@ function attachChromeStorageChangeListener() {
     if (storageChangeListenerAttached || !isChromeStorageAvailable()) return false;
     const onChanged = chrome.storage.onChanged;
     if (!onChanged || typeof onChanged.addListener !== "function") return false;
-    onChanged.addListener(handleChromeStorageChanged);
-    storageChangeListenerAttached = true;
-    return true;
+    storageChangeListenerAttached = callChrome("watch", "*", () => {
+        onChanged.addListener(handleChromeStorageChanged);
+    });
+    return storageChangeListenerAttached;
 }
 
 function isStringArrayJson(value) {
@@ -337,18 +406,22 @@ function hydrateExtensionStorage() {
 
     attachChromeStorageChangeListener();
     return new Promise((resolve) => {
-        chrome.storage.local.get(null, (items) => {
-            logStorageError("read", "*");
-            Object.entries(items || {}).forEach(([key, value]) => {
-                const cached = toCachedValue(value);
-                // Do not clobber a value this tab already wrote before hydrate.
-                if (cached !== undefined && !extensionStorageCache.has(key)) {
-                    extensionStorageCache.set(key, cached);
-                }
+        const asked = callChrome("read", "*", () => {
+            chrome.storage.local.get(null, (items) => {
+                logStorageError("read", "*");
+                Object.entries(items || {}).forEach(([key, value]) => {
+                    const cached = toCachedValue(value);
+                    // Do not clobber a value this tab already wrote before hydrate.
+                    if (cached !== undefined && !extensionStorageCache.has(key)) {
+                        extensionStorageCache.set(key, cached);
+                    }
+                });
+                finishHydrate();
+                resolve();
             });
-            finishHydrate();
-            resolve();
         });
+        // Context already gone: run with defaults rather than never booting.
+        if (!asked) resolve();
     });
 }
 
@@ -524,6 +597,8 @@ if (typeof module !== "undefined" && module.exports) {
         hydrateExtensionStorage,
         handleChromeStorageChanged,
         onExternalStorageChange,
+        isExtensionContextLost,
+        onExtensionContextLost,
         isLegacyPageStorageEntry,
         migratePageLocalStorage,
         migrateLegacyButtonVisibleKey,

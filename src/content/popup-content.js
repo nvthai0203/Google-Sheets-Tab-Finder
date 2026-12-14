@@ -103,6 +103,18 @@ function showPopupNotice(popup, message) {
   return false;
 }
 
+const CONTEXT_LOST_NOTICE = "Search Tabs was updated. Reload this page to save your changes.";
+
+/**
+ * After an extension update the old content script keeps running but can no
+ * longer save. Tell the user while the popup is open.
+ * @returns {boolean} whether a notice was shown
+ */
+function showContextLostNoticeIfNeeded(popup) {
+  if (typeof isExtensionContextLost !== "function" || !isExtensionContextLost()) return false;
+  return showPopupNotice(popup, CONTEXT_LOST_NOTICE);
+}
+
 /**
  * Parse a computed CSS colour ("rgb(r, g, b)" / "rgba(r, g, b, a)").
  * @returns {{ hue: number, saturation: number, lightness: number } | null}
@@ -497,6 +509,7 @@ function populatePopupContent(popup) {
     searchInput.value = "";
     refreshTabListView(popup);
     updateStats();
+    showContextLostNoticeIfNeeded(popup);
     searchInput.focus();
   }, 0);
 }
@@ -509,6 +522,7 @@ if (typeof module !== "undefined" && module.exports) {
     syncTabListFromHiddenSet,
     renderHistoryList,
     showPopupNotice,
+    showContextLostNoticeIfNeeded,
     parseTabColor,
     compareTabColors,
     sortTabItems,

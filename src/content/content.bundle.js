@@ -127,6 +127,22 @@ function getSpreadsheetId(pathname = typeof location !== "undefined" ? location.
     return match[1];
 }
 
+// Spreadsheet pages that show a document but no editable tab bar.
+const NON_EDITOR_PAGES = new Set(["htmlview", "preview", "pubhtml", "pub", "copy", "export"]);
+
+/**
+ * Whether the URL is a spreadsheet opened in the Sheets editor, the only page
+ * with a sheet tab bar. False for the Sheets home/file list (/spreadsheets/u/0/),
+ * published pages (/d/e/{id}/pubhtml) and read-only renders (htmlview, preview).
+ * @param {string} [pathname]
+ * @returns {boolean}
+ */
+function isSpreadsheetEditorPage(pathname = typeof location !== "undefined" ? location.pathname : "") {
+    const match = String(pathname).match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9-_]+)(?:\/([^/?#]*))?/);
+    if (!match || match[1] === "e") return false;
+    return !NON_EDITOR_PAGES.has((match[2] || "").toLowerCase());
+}
+
 /**
  * Normalize text by converting to lowercase and removing Vietnamese diacritics.
  * Maps đ/Đ to d before stripping combining marks.
@@ -485,6 +501,21 @@ function isAllSheetsButton(el) {
     return bar.querySelector(CONFIG.SELECTORS.SHEET_MENU_BUTTON) === el;
 }
 
+/**
+ * Whether the pressed key means "S" for the shortcut.
+ * Latin layouts (QWERTY, AZERTY, Dvorak…) go by event.key, so the shortcut
+ * follows the letter printed on the key. Non-Latin layouts (Russian, Greek,
+ * Arabic…) report a non-Latin event.key such as "ы"; there the physical
+ * S position (event.code "KeyS") is used, as browsers do for Ctrl+S itself.
+ */
+function isOpenPopupKey(event) {
+    const shortcut = CONFIG.SHORTCUTS.OPEN_POPUP;
+    const key = String(event?.key || "").toLowerCase();
+    if (key === shortcut) return true;
+    if (/^[a-z]$/.test(key)) return false;
+    return event?.code === `Key${shortcut.toUpperCase()}`;
+}
+
 /** Ctrl/Cmd + S with no Shift/Alt, whether or not the key is auto-repeating. */
 function isOpenPopupChord(event) {
     return Boolean(
@@ -492,7 +523,7 @@ function isOpenPopupChord(event) {
         (event.ctrlKey || event.metaKey) &&
         !event.shiftKey &&
         !event.altKey &&
-        String(event.key || "").toLowerCase() === CONFIG.SHORTCUTS.OPEN_POPUP
+        isOpenPopupKey(event)
     );
 }
 
@@ -518,6 +549,7 @@ function getOpenPopupShortcutLabel(platform = getNavigatorPlatform()) {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         getSpreadsheetId,
+        isSpreadsheetEditorPage,
         normalize,
         debounce,
         getTabsContainer,
@@ -545,6 +577,7 @@ if (typeof module !== "undefined" && module.exports) {
         startWatchingSheetTabsForHiddenState,
         applyHiddenTabsFromStorage,
         isAllSheetsButton,
+        isOpenPopupKey,
         isOpenPopupChord,
         shouldOpenPopupShortcut,
         getNavigatorPlatform,
@@ -661,6 +694,12 @@ if (typeof module !== "undefined" && module.exports) {
 // Page localStorage (docs.google.com) is read once, to migrate data from
 // builds older than chrome.storage, and never again after that.
 // Node tests run without `chrome`, and there localStorage is the store.
+//
+// When the extension is updated or reloaded, Chrome keeps the old content
+// script running in tabs that are already open, but every chrome.* call then
+// throws "Extension context invalidated". Storage calls catch that, switch to
+// memory-only mode (the page keeps working, changes are not saved) and tell
+// onExtensionContextLost listeners so the popup can ask for a reload.
 
 const extensionStorageCache = new Map();
 const extensionStorageListeners = new Set();
@@ -668,6 +707,8 @@ const extensionStorageListeners = new Set();
 const pendingOwnWrites = new Map();
 const REMOVED = Symbol("removed");
 let storageChangeListenerAttached = false;
+let extensionContextLost = false;
+const contextLostListeners = new Set();
 
 function isChromeStorageAvailable() {
     return typeof chrome !== "undefined" && Boolean(chrome.storage?.local);
@@ -705,6 +746,61 @@ function logStorageError(action, key) {
     }
 }
 
+function isExtensionContextLost() {
+    return extensionContextLost;
+}
+
+/**
+ * Subscribe to the extension context being lost (extension updated/reloaded
+ * while this page stayed open). Fires at most once.
+ * @param {() => void} listener
+ * @returns {() => void} unsubscribe
+ */
+function onExtensionContextLost(listener) {
+    contextLostListeners.add(listener);
+    return () => contextLostListeners.delete(listener);
+}
+
+function markExtensionContextLost(error) {
+    if (extensionContextLost) return;
+    extensionContextLost = true;
+    pendingOwnWrites.clear();
+    console.warn(
+        "Search Tabs: the extension was updated or reloaded. Reload this page to keep saving changes.",
+        error?.message || error || ""
+    );
+    contextLostListeners.forEach((listener) => {
+        try {
+            listener();
+        } catch (listenerError) {
+            console.error("Search Tabs: context-lost listener failed:", listenerError);
+        }
+    });
+}
+
+/**
+ * Run a chrome.* call. Returns false (and never throws) when the extension
+ * context is gone; the caller keeps working from the in-memory cache.
+ * @param {string} action
+ * @param {string} key
+ * @param {() => void} call
+ * @returns {boolean} whether the call was made
+ */
+function callChrome(action, key, call) {
+    if (extensionContextLost) return false;
+    try {
+        call();
+        return true;
+    } catch (error) {
+        if (/context invalidated/i.test(String(error?.message || error))) {
+            markExtensionContextLost(error);
+        } else {
+            console.warn(`Search Tabs: failed to ${action} storage key "${key}":`, error?.message || error);
+        }
+        return false;
+    }
+}
+
 function rememberOwnWrite(key, value) {
     if (!pendingOwnWrites.has(key)) pendingOwnWrites.set(key, []);
     pendingOwnWrites.get(key).push(value);
@@ -728,8 +824,11 @@ function storageSetItem(key, value) {
         // event, which is how this tab recognises (and ignores) its own writes.
         if (extensionStorageCache.get(key) === str) return;
         extensionStorageCache.set(key, str);
-        rememberOwnWrite(key, str);
-        chrome.storage.local.set({ [key]: str }, () => logStorageError("write", key));
+        const sent = callChrome("write", key, () => {
+            chrome.storage.local.set({ [key]: str }, () => logStorageError("write", key));
+        });
+        // onChanged fires asynchronously, so recording after the call is safe.
+        if (sent) rememberOwnWrite(key, str);
         return;
     }
     try {
@@ -743,8 +842,10 @@ function storageRemoveItem(key) {
     if (isChromeStorageAvailable()) {
         if (!extensionStorageCache.has(key)) return;
         extensionStorageCache.delete(key);
-        rememberOwnWrite(key, REMOVED);
-        chrome.storage.local.remove(key, () => logStorageError("remove", key));
+        const sent = callChrome("remove", key, () => {
+            chrome.storage.local.remove(key, () => logStorageError("remove", key));
+        });
+        if (sent) rememberOwnWrite(key, REMOVED);
         return;
     }
     try {
@@ -822,9 +923,10 @@ function attachChromeStorageChangeListener() {
     if (storageChangeListenerAttached || !isChromeStorageAvailable()) return false;
     const onChanged = chrome.storage.onChanged;
     if (!onChanged || typeof onChanged.addListener !== "function") return false;
-    onChanged.addListener(handleChromeStorageChanged);
-    storageChangeListenerAttached = true;
-    return true;
+    storageChangeListenerAttached = callChrome("watch", "*", () => {
+        onChanged.addListener(handleChromeStorageChanged);
+    });
+    return storageChangeListenerAttached;
 }
 
 function isStringArrayJson(value) {
@@ -992,18 +1094,22 @@ function hydrateExtensionStorage() {
 
     attachChromeStorageChangeListener();
     return new Promise((resolve) => {
-        chrome.storage.local.get(null, (items) => {
-            logStorageError("read", "*");
-            Object.entries(items || {}).forEach(([key, value]) => {
-                const cached = toCachedValue(value);
-                // Do not clobber a value this tab already wrote before hydrate.
-                if (cached !== undefined && !extensionStorageCache.has(key)) {
-                    extensionStorageCache.set(key, cached);
-                }
+        const asked = callChrome("read", "*", () => {
+            chrome.storage.local.get(null, (items) => {
+                logStorageError("read", "*");
+                Object.entries(items || {}).forEach(([key, value]) => {
+                    const cached = toCachedValue(value);
+                    // Do not clobber a value this tab already wrote before hydrate.
+                    if (cached !== undefined && !extensionStorageCache.has(key)) {
+                        extensionStorageCache.set(key, cached);
+                    }
+                });
+                finishHydrate();
+                resolve();
             });
-            finishHydrate();
-            resolve();
         });
+        // Context already gone: run with defaults rather than never booting.
+        if (!asked) resolve();
     });
 }
 
@@ -1179,6 +1285,8 @@ if (typeof module !== "undefined" && module.exports) {
         hydrateExtensionStorage,
         handleChromeStorageChanged,
         onExternalStorageChange,
+        isExtensionContextLost,
+        onExtensionContextLost,
         isLegacyPageStorageEntry,
         migratePageLocalStorage,
         migrateLegacyButtonVisibleKey,
@@ -1651,6 +1759,31 @@ function bindPopupSettings(popup) {
   }
 }
 
+/**
+ * Row that keyboard focus (selected-tab) starts on.
+ * With a search query, the best match (row 0), so Enter opens it.
+ * Without one, the real Sheets active tab when it is listed, so the list does
+ * not look like it has a second "active" row.
+ * @param {HTMLElement[]} ordered rows in display order
+ * @param {string} query
+ * @returns {number}
+ */
+function getInitialSelectedIndex(ordered, query) {
+  if (!isBlankSearchQuery(query)) return 0;
+  const activeIndex = ordered.findIndex((li) => li.classList?.contains?.("active-tab-item"));
+  return activeIndex >= 0 ? activeIndex : 0;
+}
+
+/**
+ * Whether a keydown belongs to an IME composition (Vietnamese, Japanese,
+ * Chinese… input methods). Enter there commits the typed text; it must not
+ * also open a tab. keyCode 229 covers browsers that fire keydown before
+ * setting isComposing.
+ */
+function isImeKeyEvent(event) {
+  return Boolean(event && (event.isComposing || event.keyCode === 229));
+}
+
 function refreshTabListView(popup) {
   const searchInput = popup.querySelector("#searchTabs");
   const tabListEl = popup.querySelector("#tabList");
@@ -1683,10 +1816,7 @@ function refreshTabListView(popup) {
     notFound.remove();
   }
 
-  // Keyboard focus (selected-tab) should follow the real Sheets active tab when
-  // it is in the visible list — not always row 0, which looked like a second "active".
-  const activeIndex = ordered.findIndex((li) => li.classList?.contains?.("active-tab-item"));
-  popupSelectedIndex = activeIndex >= 0 ? activeIndex : 0;
+  popupSelectedIndex = getInitialSelectedIndex(ordered, q);
   if (ordered.length > 0) {
     ordered.forEach((li) => li.classList.remove("selected-tab"));
     const focused = ordered[popupSelectedIndex];
@@ -1708,6 +1838,8 @@ function bindSearchHandlers(popup) {
   });
 
   searchInput.addEventListener("keydown", (e) => {
+    if (isImeKeyEvent(e)) return;
+
     const visibleItems = [
       ...document.querySelectorAll("#sheetTabPopup #tabList li"),
     ].filter((li) => li.style.display !== "none" && li.id !== "tabNotFound");
@@ -1759,6 +1891,8 @@ if (typeof module !== "undefined" && module.exports) {
     bindPopupHandlers,
     bindFloatingButtonToggle,
     bindPopupSettings,
+    getInitialSelectedIndex,
+    isImeKeyEvent,
     refreshTabListView,
     bindSearchHandlers,
     bindQuickFilters
@@ -1869,6 +2003,18 @@ function showPopupNotice(popup, message) {
   }
   console.warn(`Search Tabs: ${message}`);
   return false;
+}
+
+const CONTEXT_LOST_NOTICE = "Search Tabs was updated. Reload this page to save your changes.";
+
+/**
+ * After an extension update the old content script keeps running but can no
+ * longer save. Tell the user while the popup is open.
+ * @returns {boolean} whether a notice was shown
+ */
+function showContextLostNoticeIfNeeded(popup) {
+  if (typeof isExtensionContextLost !== "function" || !isExtensionContextLost()) return false;
+  return showPopupNotice(popup, CONTEXT_LOST_NOTICE);
 }
 
 /**
@@ -2265,6 +2411,7 @@ function populatePopupContent(popup) {
     searchInput.value = "";
     refreshTabListView(popup);
     updateStats();
+    showContextLostNoticeIfNeeded(popup);
     searchInput.focus();
   }, 0);
 }
@@ -2277,6 +2424,7 @@ if (typeof module !== "undefined" && module.exports) {
     syncTabListFromHiddenSet,
     renderHistoryList,
     showPopupNotice,
+    showContextLostNoticeIfNeeded,
     parseTabColor,
     compareTabColors,
     sortTabItems,
@@ -2297,8 +2445,18 @@ function applyFloatingButtonVisibility(button) {
   return button;
 }
 
+/**
+ * The manifest matches every docs.google.com/spreadsheets/* URL, including the
+ * Sheets home page and published/read-only views, which have no tab bar.
+ * The UI (button, shortcut, All Sheets hook) runs only in the editor.
+ */
+function isExtensionUiPage() {
+  return typeof isSpreadsheetEditorPage !== "function" || isSpreadsheetEditorPage();
+}
+
 function addPopupButton() {
   if (typeof document === "undefined" || !document.body) return null;
+  if (!isExtensionUiPage()) return null;
   const existing = document.getElementById("openSheetPopup");
   if (existing) {
     existing.textContent = `All Tabs (${getOpenPopupShortcutLabel()})`;
@@ -2317,6 +2475,8 @@ function addPopupButton() {
 }
 
 function onOpenPopupShortcut(event) {
+  // Elsewhere (e.g. Sheets home) leave Ctrl/Cmd+S to the page and browser.
+  if (!isExtensionUiPage()) return false;
   if (!isOpenPopupChord(event)) return false;
   // Also swallow auto-repeats, or Chrome's "Save page" dialog would open.
   event.preventDefault();
@@ -2361,11 +2521,23 @@ if (typeof onExternalStorageChange === "function") {
   onExternalStorageChange(onStorageChangedInOtherTab);
 }
 
+function onContextLost() {
+  const popup = typeof getSheetTabPopup === "function" ? getSheetTabPopup() : null;
+  if (popup && popup.dataset?.ready === "true" && popup.style.display === "block") {
+    showContextLostNoticeIfNeeded(popup);
+  }
+}
+
+if (typeof onExtensionContextLost === "function") {
+  onExtensionContextLost(onContextLost);
+}
+
 function bootExtensionUi() {
   addPopupButton();
 }
 
 function bootExtensionAfterSheetsReady() {
+  if (!isExtensionUiPage()) return;
   addPopupButton();
   applyHiddenTabsFromStorage();
   attachPopupTriggerToAllSheetsButton();
@@ -2418,6 +2590,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     applyFloatingButtonVisibility,
     addPopupButton,
+    isExtensionUiPage,
     onOpenPopupShortcut,
     onStorageChangedInOtherTab,
     bootExtensionUi,
