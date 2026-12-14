@@ -175,12 +175,29 @@ function getAllTabNames() {
 }
 
 /**
+ * Names that appear on more than one sheet tab, computed in one pass.
+ * Sheets normally rejects duplicate names, so this is usually empty; it only
+ * guards against a half-rendered tab bar.
+ * @param {string[]} [names]
+ * @returns {Set<string>}
+ */
+function getDuplicateTabNames(names = getAllTabNames()) {
+    const seen = new Set();
+    const duplicates = new Set();
+    names.forEach((name) => {
+        if (seen.has(name)) duplicates.add(name);
+        seen.add(name);
+    });
+    return duplicates;
+}
+
+/**
  * Check if a tab name is duplicated across sheet tabs
  * @param {string} tabName - Name to check
  * @returns {boolean} True if duplicate exists
  */
 function isDuplicateTabName(tabName) {
-    return getAllTabNames().filter((name) => name === tabName).length > 1;
+    return getDuplicateTabNames().has(tabName);
 }
 
 /**
@@ -249,7 +266,7 @@ function keepOneSheetTabVisible(hiddenSet) {
     if (named.length === 0) return null;
     if (named.some((tab) => !hiddenSet.has(getSheetTabName(tab)))) return null;
 
-    const keep = named.find((tab) => tab.classList?.contains("docs-sheet-active-tab")) || named[0];
+    const keep = named.find((tab) => tab.classList?.contains(CONFIG.CLASSES.ACTIVE_TAB)) || named[0];
     const name = getSheetTabName(keep);
     keep.style.display = "";
     hiddenSet.delete(name);
@@ -277,6 +294,22 @@ function applyHiddenTabsNow() {
         }
     });
     return true;
+}
+
+/**
+ * Make every sheet tab's display match the hidden set: hide names in it, show
+ * the rest. Unlike applyHiddenTabsNow this also un-hides, so use it only when
+ * the set is known to be complete (e.g. another tab changed storage).
+ * Keeps at least one tab visible.
+ * @param {Set<string>} hiddenSet
+ */
+function syncSheetTabsToHiddenSet(hiddenSet) {
+    getSheetTabs().forEach((tab) => {
+        const name = getSheetTabName(tab);
+        if (!name) return;
+        tab.style.display = hiddenSet.has(name) ? "none" : "";
+    });
+    keepOneSheetTabVisible(hiddenSet);
 }
 
 /**
@@ -330,7 +363,7 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 }
 
 function isAllSheetsButton(el) {
-    if (!el?.classList?.contains("docs-sheet-menu-button")) return false;
+    if (!el?.classList?.contains(CONFIG.CLASSES.SHEET_MENU_BUTTON)) return false;
 
     const label = `${el.getAttribute?.("data-tooltip") || ""} ${el.getAttribute?.("aria-label") || ""}`.toLowerCase();
     if ((CONFIG.ALL_SHEETS_TOOLTIP_MARKERS || []).some((marker) => label.includes(marker))) {
@@ -339,10 +372,11 @@ function isAllSheetsButton(el) {
 
     const bar = el.closest?.(CONFIG.SELECTORS.SHEET_BUTTON_BAR);
     if (!bar) return false;
-    return bar.querySelector(".docs-sheet-menu-button") === el;
+    return bar.querySelector(CONFIG.SELECTORS.SHEET_MENU_BUTTON) === el;
 }
 
-function shouldOpenPopupShortcut(event) {
+/** Ctrl/Cmd + S with no Shift/Alt, whether or not the key is auto-repeating. */
+function isOpenPopupChord(event) {
     return Boolean(
         event &&
         (event.ctrlKey || event.metaKey) &&
@@ -352,7 +386,21 @@ function shouldOpenPopupShortcut(event) {
     );
 }
 
-function getOpenPopupShortcutLabel(platform = typeof navigator !== "undefined" ? navigator.platform : "") {
+/**
+ * Whether this keydown should toggle the popup. Holding the keys auto-repeats
+ * keydown, which would make the popup flicker, so repeats do not count.
+ */
+function shouldOpenPopupShortcut(event) {
+    return isOpenPopupChord(event) && !event.repeat;
+}
+
+function getNavigatorPlatform() {
+    if (typeof navigator === "undefined") return "";
+    // navigator.platform is deprecated; prefer User-Agent Client Hints.
+    return navigator.userAgentData?.platform || navigator.platform || "";
+}
+
+function getOpenPopupShortcutLabel(platform = getNavigatorPlatform()) {
     return /Mac|iPhone|iPad|iPod/i.test(String(platform)) ? "Cmd + S" : "Ctrl + S";
 }
 
@@ -372,6 +420,7 @@ if (typeof module !== "undefined" && module.exports) {
         reconcileHiddenTabsWithDom,
         simulateClick,
         getAllTabNames,
+        getDuplicateTabNames,
         isDuplicateTabName,
         getActiveTabName,
         findSheetTabByName,
@@ -381,11 +430,14 @@ if (typeof module !== "undefined" && module.exports) {
         getHiddenTabsApplyState,
         keepOneSheetTabVisible,
         applyHiddenTabsNow,
+        syncSheetTabsToHiddenSet,
         showAllExtensionHiddenSheetTabs,
         startWatchingSheetTabsForHiddenState,
         applyHiddenTabsFromStorage,
         isAllSheetsButton,
+        isOpenPopupChord,
         shouldOpenPopupShortcut,
+        getNavigatorPlatform,
         getOpenPopupShortcutLabel
     };
 }

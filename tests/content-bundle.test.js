@@ -1,3 +1,4 @@
+const test = require("node:test");
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
@@ -47,14 +48,26 @@ function testBundleIsValidJavaScript() {
   execFileSync(process.execPath, ["--check", BUNDLE], { stdio: "pipe" });
 }
 
-function testRebuildIsDeterministic() {
-  const before = fs.readFileSync(BUNDLE, "utf8");
-  execFileSync(process.execPath, [BUILD], { cwd: ROOT, stdio: "pipe" });
-  const after = fs.readFileSync(BUNDLE, "utf8");
+function testCommittedBundleIsUpToDate() {
+  // --check compares without writing, so the test never edits the repo.
+  execFileSync(process.execPath, [BUILD, "--check"], { cwd: ROOT, stdio: "pipe" });
+  const { renderBundle } = require(BUILD);
+  assert.strictEqual(renderBundle(), renderBundle(), "the build should be deterministic");
+}
+
+function testPopupHtmlIsInlined() {
+  const text = fs.readFileSync(BUNDLE, "utf8");
+  const html = fs.readFileSync(path.join(ROOT, "src/content/popup.html"), "utf8").trimEnd();
+  assert.ok(text.includes(`const POPUP_HTML = ${JSON.stringify(html)};`), "popup.html should be inlined");
+  assert.ok(!/\bfetch\(/.test(text), "the bundle should not fetch popup.html");
+}
+
+function testManifestHasNoWebAccessibleResources() {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.strictEqual(
-    after,
-    before,
-    "re-running the build should not change a committed bundle"
+    manifest.web_accessible_resources,
+    undefined,
+    "web-accessible files let any docs.google.com page detect the extension"
   );
 }
 
@@ -73,8 +86,9 @@ function testManifestLoadsOnlyTheBundle() {
   }
 }
 
-testBundleExistsAndIsIife();
-testBundleIsValidJavaScript();
-testRebuildIsDeterministic();
-testManifestLoadsOnlyTheBundle();
-console.log("content-bundle tests passed");
+test("testBundleExistsAndIsIife", testBundleExistsAndIsIife);
+test("testBundleIsValidJavaScript", testBundleIsValidJavaScript);
+test("testCommittedBundleIsUpToDate", testCommittedBundleIsUpToDate);
+test("testPopupHtmlIsInlined", testPopupHtmlIsInlined);
+test("testManifestHasNoWebAccessibleResources", testManifestHasNoWebAccessibleResources);
+test("testManifestLoadsOnlyTheBundle", testManifestLoadsOnlyTheBundle);

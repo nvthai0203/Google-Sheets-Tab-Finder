@@ -2,7 +2,7 @@
 
 let popupSelectedIndex = 0;
 let allSheetsObserver = null;
-let allSheetsObserveTimer = null;
+let allSheetsBindScheduled = null;
 
 function applyPopupTheme(popup, mode = getThemeMode()) {
   if (!popup) return;
@@ -68,10 +68,21 @@ function createSheetTabPopup() {
   return popup;
 }
 
+/**
+ * Popup markup. scripts/build-content.js inlines src/content/popup.html into
+ * the bundle as POPUP_HTML, so no web-accessible resource or fetch is needed
+ * (a web-accessible file would let any docs.google.com page detect the
+ * extension). Node tests set global.POPUP_HTML themselves.
+ * @returns {string}
+ */
+function getPopupHtml() {
+  return typeof POPUP_HTML === "string" ? POPUP_HTML : "";
+}
+
 function loadPopupHtml(popup) {
-  return fetch(chrome.runtime.getURL("src/content/popup.html"))
-    .then((response) => response.text())
+  return Promise.resolve(getPopupHtml())
     .then((html) => {
+      if (!html) throw new Error("Popup markup is missing from the bundle");
       popup.innerHTML = html;
       popup.dataset.ready = "true";
       popup.dataset.quickFilter = popup.dataset.quickFilter || "all";
@@ -89,7 +100,7 @@ function toggleSheetTabsPopup() {
   if (!popup) {
     popup = createSheetTabPopup();
     loadPopupHtml(popup).catch((error) => {
-      console.error("❌ Error loading popup HTML:", error);
+      console.error("Search Tabs: failed to load the popup:", error);
     });
 
     document.addEventListener("keydown", (e) => {
@@ -97,12 +108,13 @@ function toggleSheetTabsPopup() {
         hidePopup(popup);
       }
     });
+    document.addEventListener("mousedown", (e) => closePopupOnOutsidePress(popup, e), true);
 
     return true;
   }
 
   if (popup.dataset.ready !== "true") {
-    console.warn("⚠️ Popup HTML chưa load xong, vui lòng đợi...");
+    console.warn("Search Tabs: the popup is still loading.");
     return false;
   }
 
@@ -115,6 +127,33 @@ function toggleSheetTabsPopup() {
   applyPopupFontScale(popup);
   bindFloatingButtonToggle(popup);
   populatePopupContent(popup);
+  return true;
+}
+
+/**
+ * Whether a press lands on something that toggles the popup itself. Those
+ * handlers toggle on their own; closing here first would reopen it at once.
+ * Shift/Alt + All Sheets opens Sheets' native menu, so that one counts as outside.
+ */
+function isPopupTriggerTarget(target, event) {
+  if (!target || typeof target.closest !== "function") return false;
+  if (target.closest("#openSheetPopup")) return true;
+  if (event?.shiftKey || event?.altKey) return false;
+  const menuButton = target.closest(CONFIG.SELECTORS.SHEET_MENU_BUTTON);
+  return Boolean(menuButton) && isAllSheetsButton(menuButton);
+}
+
+/**
+ * Close the open popup when the user presses anywhere outside it.
+ * @returns {boolean} true if the popup was closed
+ */
+function closePopupOnOutsidePress(popup, event) {
+  if (!popup || popup.style.display !== "block") return false;
+  if (event && event.button != null && event.button !== 0) return false;
+  const target = event?.target;
+  if (!target || (typeof popup.contains === "function" && popup.contains(target))) return false;
+  if (isPopupTriggerTarget(target, event)) return false;
+  hidePopup(popup);
   return true;
 }
 
@@ -230,6 +269,9 @@ function bindAllSheetsButton(btn) {
 
   const onChromeEvent = (event) => {
     if (!event || (event.button != null && event.button !== 0)) return;
+    // Shift/Alt + click falls through to Sheets' native All Sheets menu, which
+    // is still needed to unhide sheets hidden with Sheets' own "Hide sheet".
+    if (event.shiftKey || event.altKey) return;
     // Capture phase runs before Sheets' own button listeners, so the native
     // sheet menu never opens and never takes the caret.
     suppressSheetChromeEvent(event);
@@ -257,38 +299,62 @@ function bindAllSheetsButton(btn) {
   return true;
 }
 
+function cancelScheduledAllSheetsBind() {
+  if (allSheetsBindScheduled == null) return;
+  if (allSheetsBindScheduled.type === "raf" && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(allSheetsBindScheduled.id);
+  } else {
+    clearTimeout(allSheetsBindScheduled.id);
+  }
+  allSheetsBindScheduled = null;
+}
+
 function stopAllSheetsObserver() {
   allSheetsObserver?.disconnect();
   allSheetsObserver = null;
-  if (allSheetsObserveTimer != null) {
-    clearTimeout(allSheetsObserveTimer);
-    allSheetsObserveTimer = null;
-  }
+  cancelScheduledAllSheetsBind();
 }
 
+function bindAllSheetsButtonsNow() {
+  let bound = 0;
+  document.querySelectorAll(CONFIG.SELECTORS.SHEET_MENU_BUTTON).forEach((btn) => {
+    if (isAllSheetsButton(btn) && bindAllSheetsButton(btn)) bound += 1;
+  });
+  return bound;
+}
+
+/**
+ * Run bindAllSheetsButtonsNow at most once per frame, however many mutation
+ * batches Sheets produces in between.
+ */
+function scheduleAllSheetsBind() {
+  if (allSheetsBindScheduled != null) return false;
+  const run = () => {
+    allSheetsBindScheduled = null;
+    bindAllSheetsButtonsNow();
+  };
+  allSheetsBindScheduled = typeof requestAnimationFrame === "function"
+    ? { type: "raf", id: requestAnimationFrame(run) }
+    : { type: "timeout", id: setTimeout(run, 16) };
+  return true;
+}
+
+/**
+ * Bind the All Sheets button now and whenever Sheets re-renders it.
+ * The observer stays for the whole session (Sheets can rebuild the tab bar at
+ * any time, e.g. on resize); the per-frame throttle keeps it cheap.
+ */
 function attachPopupTriggerToAllSheetsButton() {
   if (typeof document === "undefined" || !document.body) return;
 
-  const tryBind = () => {
-    document.querySelectorAll(".docs-sheet-menu-button").forEach((btn) => {
-      if (isAllSheetsButton(btn)) {
-        bindAllSheetsButton(btn);
-      }
-    });
-  };
-
   stopAllSheetsObserver();
-  tryBind();
+  bindAllSheetsButtonsNow();
 
-  allSheetsObserver = new MutationObserver(tryBind);
+  allSheetsObserver = new MutationObserver(scheduleAllSheetsBind);
   allSheetsObserver.observe(document.body, {
     childList: true,
     subtree: true,
   });
-
-  allSheetsObserveTimer = setTimeout(() => {
-    stopAllSheetsObserver();
-  }, CONFIG.ALL_SHEETS_OBSERVE_MS);
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -301,11 +367,17 @@ if (typeof module !== "undefined" && module.exports) {
     showPopup,
     getSheetTabPopup,
     createSheetTabPopup,
+    getPopupHtml,
+    loadPopupHtml,
+    isPopupTriggerTarget,
+    closePopupOnOutsidePress,
     toggleSheetTabsPopup,
     bindAllSheetsButton,
     holdSearchInputFocus,
     stopHoldingSearchInputFocus: () => searchFocusHoldCleanup(),
     stopAllSheetsObserver,
+    scheduleAllSheetsBind,
+    bindAllSheetsButtonsNow,
     attachPopupTriggerToAllSheetsButton
   };
 }

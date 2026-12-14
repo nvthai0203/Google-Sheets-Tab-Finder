@@ -1,6 +1,6 @@
 # Project Structure
 
-Version: **3.5.3** (see `manifest.json`).
+Version: **3.6.0** (see `manifest.json`).
 
 ## Directory layout
 
@@ -13,20 +13,23 @@ Google-Sheets-Tab-Finder/
 │   │   ├── popup-ui.js       # Popup shell, toggle, theme/font, version, All Sheets hook
 │   │   ├── popup-events.js   # Search, filters, settings handlers
 │   │   ├── popup-content.js  # Tab list, history, sort, bulk actions
-│   │   ├── popup.html
-│   │   └── storage.js        # chrome.storage.local + in-memory cache + legacy migrate
+│   │   ├── popup.html        # Inlined into the bundle as POPUP_HTML
+│   │   └── storage.js        # chrome.storage.local + cache + cross-tab sync + migrate/prune
 │   ├── styles/
-│   │   ├── popup.css         # Popup UI, themes, font scaling, scrollbars scoped to #sheetTabPopup
+│   │   ├── popup.css         # Popup UI and themes; every selector scoped to #sheetTabPopup
 │   │   └── button.css        # Floating button styles
 │   └── utils/
 │       ├── constants.js
 │       ├── helpers.js
 │       └── search.js
 ├── scripts/
-│   └── build-content.js      # Builds content.bundle.js
+│   ├── build-content.js      # Builds content.bundle.js (--check to verify)
+│   └── package.js            # Builds dist/search-tabs-<version>.zip
+├── .github/workflows/ci.yml
 ├── icons/
 ├── tests/
 ├── manifest.json
+├── package.json              # npm scripts, no dependencies
 ├── CHANGELOG.md
 ├── LICENSE
 ├── STRUCTURE.md
@@ -39,17 +42,27 @@ Chrome already runs content scripts in an **isolated world** (page JS cannot see
 
 `manifest.json` now injects a single generated file:
 
-- `src/content/content.bundle.js` — all sources concatenated inside `(function (window, document) { ... })(window, document);`
+- `src/content/content.bundle.js` — all sources concatenated inside `(function (window, document) { ... })(window, document);`, with `popup.html` inlined as the `POPUP_HTML` string. No `web_accessible_resources`, so pages cannot probe for the extension.
 
-Rebuild after editing source modules:
+Rebuild after editing source modules or `popup.html`:
 
 ```bash
-node scripts/build-content.js
+npm run build
 ```
+
+`npm run check:bundle` fails if the committed bundle is stale; CI runs it on every push.
 
 Edit the modules under `src/utils/` and `src/content/` (not the bundle). Node tests continue to `require` those modules directly.
 
-### Source order inside the bundle
+## Styles
+
+`popup.css` and `button.css` are injected into every Google Sheets page. Every selector must start with `#sheetTabPopup` or `#openSheetPopup`, theme variables are declared on those two elements (not `:root`), and keyframes use a `gstf-` prefix. `tests/css-scope.test.js` enforces this.
+
+## Packaging
+
+`npm run package` writes `dist/search-tabs-<version>.zip` from an allowlist (manifest, icons, bundle, CSS, LICENSE). It refuses to run if the bundle is stale or if the manifest references a file outside the list.
+
+## Source order inside the bundle
 
 1. `constants.js`
 2. `helpers.js`
@@ -64,11 +77,13 @@ Edit the modules under `src/utils/` and `src/content/` (not the bundle). Node te
 
 - **Primary:** `chrome.storage.local` (requires the `storage` permission).
 - **Runtime:** synchronous in-memory `Map` (`extensionStorageCache`) so content-script reads stay sync.
-- **Boot:** `hydrateExtensionStorage()` loads chrome keys into the cache, then `migratePageLocalStorage()` copies known/`gstf:*` keys from page `localStorage` once and deletes them from the page.
+- **Boot:** `hydrateExtensionStorage()` loads chrome keys into the cache, then `migratePageLocalStorage()` copies `gstf:*` keys, and known legacy keys whose value has our shape, from page `localStorage`. It runs once per profile (marker `gstf:pageStorageMigrated`); after that page localStorage is never read or written.
+- **Cross-tab sync:** `chrome.storage.onChanged` updates the cache. This tab's own writes are recognised and skipped; changes from other tabs are passed to `onExternalStorageChange` listeners (`main.js` re-applies hidden tabs, theme, font and button visibility).
+- **Pruning:** `gstf:lastSeen:{id}` is stamped on load; all keys of a spreadsheet unseen for `CONFIG.SPREADSHEET_DATA_TTL_DAYS` (180) are deleted.
 - **Scoped keys:** `gstf:{baseKey}:{spreadsheetId}` for `hiddenTabs`, `historyTabs`.
 - **Legacy:** unscoped `hiddenTabs` / `historyTabs` migrate to the first spreadsheet that reads them, then are removed.
 - **Removed data:** leftover `favoriteTabs` / `gstf:favoriteTabs:*` keys are purged on hydrate.
-- **Global prefs:** `eaglexBtnVisible`, `popupThemeMode`, `popupFontScale`.
+- **Global prefs:** `floatingButtonVisible` (renamed from `eaglexBtnVisible`), `popupThemeMode`, `popupFontScale`.
 - **Tests:** without `chrome`, the same API writes through to `localStorage`.
 
 ## Module map
@@ -76,11 +91,12 @@ Edit the modules under `src/utils/` and `src/content/` (not the bundle). Node te
 | File | Responsibility |
 |------|----------------|
 | `content.bundle.js` | Generated IIFE shipped to Sheets via the manifest |
-| `main.js` | `hydrateExtensionStorage`, `addPopupButton`, Ctrl/Cmd+S shortcut, delayed Sheets init |
-| `popup-ui.js` | Create/toggle popup, load HTML, theme/font, version, All Sheets hook |
+| `main.js` | `hydrateExtensionStorage`, `addPopupButton`, Ctrl/Cmd+S shortcut, delayed Sheets init, reacting to other tabs' storage changes |
+| `popup-ui.js` | Create/toggle popup, inline HTML, theme/font, version, click-outside close, All Sheets hook (Shift/Alt + click passes through) |
 | `popup-events.js` | Theme, font, close, search, keyboard nav, quick filters |
 | `popup-content.js` | History, sort, bulk hide/show, tab list rendering |
 | `storage.js` | `chrome.storage.local` + cache; scoped tab lists; UI prefs |
 | `helpers.js` | DOM utilities, hidden-tab apply/watch, shortcuts, spreadsheet id |
 | `search.js` | Fuzzy scoring and quick-filter list refresh |
 | `build-content.js` | Concatenate sources into `content.bundle.js` |
+| `package.js` | Zip runtime files for the Chrome Web Store |

@@ -82,12 +82,70 @@ function renderHistoryList(popup, historyList) {
       if (elTab) {
         activateSheetTab(elTab, tabName, popup);
       } else {
-        alert("Not found in this Sheet!");
+        showPopupNotice(popup, `"${tabName}" is not in this spreadsheet anymore.`);
       }
     });
 
     historyList.appendChild(li);
   });
+}
+
+/**
+ * Show a short message in the popup's undo bar (no Undo button).
+ * Falls back to the console before the bar is wired up.
+ */
+function showPopupNotice(popup, message) {
+  if (typeof popup?._showNotice === "function") {
+    popup._showNotice(message);
+    return true;
+  }
+  console.warn(`Search Tabs: ${message}`);
+  return false;
+}
+
+/**
+ * Parse a computed CSS colour ("rgb(r, g, b)" / "rgba(r, g, b, a)").
+ * @returns {{ hue: number, saturation: number, lightness: number } | null}
+ *   null when the tab has no colour (missing indicator or fully transparent).
+ */
+function parseTabColor(color) {
+  const match = String(color || "").match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/i);
+  if (!match) return null;
+  const alphaRaw = match[4];
+  const alpha = alphaRaw == null
+    ? 1
+    : alphaRaw.endsWith("%") ? parseFloat(alphaRaw) / 100 : parseFloat(alphaRaw);
+  if (alpha === 0) return null;
+
+  const [r, g, b] = [match[1], match[2], match[3]].map((v) => Number(v) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const lightness = (max + min) / 2;
+  const delta = max - min;
+  if (delta === 0) return { hue: 0, saturation: 0, lightness };
+
+  const saturation = delta / (1 - Math.abs(2 * lightness - 1));
+  let hue;
+  if (max === r) hue = ((g - b) / delta) % 6;
+  else if (max === g) hue = (b - r) / delta + 2;
+  else hue = (r - g) / delta + 4;
+  hue = (hue * 60 + 360) % 360;
+  return { hue, saturation, lightness };
+}
+
+/**
+ * Order for "By Color": coloured tabs by hue (greys after the rainbow, then
+ * by lightness), tabs without a colour last, ties by name.
+ */
+function compareTabColors(colorA, colorB) {
+  const a = parseTabColor(colorA);
+  const b = parseTabColor(colorB);
+  if (!a || !b) return (a ? 0 : 1) - (b ? 0 : 1);
+  const greyA = a.saturation < 0.08;
+  const greyB = b.saturation < 0.08;
+  if (greyA !== greyB) return greyA ? 1 : -1;
+  if (!greyA && Math.round(a.hue) !== Math.round(b.hue)) return a.hue - b.hue;
+  return a.lightness - b.lightness;
 }
 
 function sortTabItems(items, sortType = "default") {
@@ -101,9 +159,10 @@ function sortTabItems(items, sortType = "default") {
 
     case "color":
       return list.sort((a, b) => {
-        const colorA = a.dataset?.tabColor || a.querySelector("span")?.style.color || "black";
-        const colorB = b.dataset?.tabColor || b.querySelector("span")?.style.color || "black";
-        return colorA.localeCompare(colorB);
+        const colorA = a.dataset?.tabColor || a.querySelector("span")?.style.color || "";
+        const colorB = b.dataset?.tabColor || b.querySelector("span")?.style.color || "";
+        return compareTabColors(colorA, colorB) ||
+          getListItemName(a).toLowerCase().localeCompare(getListItemName(b).toLowerCase());
       });
 
     case "recent": {
@@ -191,8 +250,10 @@ function ensureBulkActions(popup, searchInput) {
     undoTimer = setTimeout(() => {
       undoBar.classList.remove("show");
       lastUndoHiddenTabs = null;
-    }, 5000);
+    }, CONFIG.UNDO_TIMEOUT_MS);
   };
+
+  popup._showNotice = (message) => showUndo(message, null, { allowUndo: false });
 
   undoActionBtn?.addEventListener("click", () => {
     if (!lastUndoHiddenTabs) return;
@@ -223,7 +284,7 @@ function ensureBulkActions(popup, searchInput) {
     );
 
     const currentHidden = new Set(getHiddenTabs());
-    if (activeName) currentHidden.delete(activeName);
+    currentHidden.delete(activeName);
 
     visibleLis.forEach((li) => {
       const name = getListItemName(li);
@@ -299,13 +360,13 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     index,
     isHidden = false,
     isActive = false,
-    color = "black",
-    missingFromBar = false
+    color = "",
+    missingFromBar = false,
+    isDuplicate = false
   } = options;
 
   const li = document.createElement("li");
   const textColor = isHidden ? "var(--ui-text-muted)" : "var(--ui-text)";
-  const isDuplicate = !missingFromBar && isDuplicateTabName(tabText);
 
   if (isDuplicate) {
     li.style.borderLeft = "3px solid #ff9800";
@@ -319,7 +380,13 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   const colorDot = document.createElement("span");
   colorDot.className = "tab-color-dot";
   colorDot.textContent = "●";
-  colorDot.style.color = color;
+  // Tabs without a colour get a hollow dot instead of a misleading black one.
+  if (parseTabColor(color)) {
+    colorDot.style.color = color;
+  } else {
+    colorDot.textContent = "○";
+    colorDot.style.color = "var(--ui-text-muted)";
+  }
 
   const nameEl = document.createElement("strong");
   nameEl.className = "tab-name";
@@ -365,15 +432,17 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
   applyHiddenTabsFromStorage();
 
   const renderedNames = new Set();
+  const sheetTabs = getSheetTabs();
+  // One pass over the names instead of re-scanning the tab bar per row.
+  const duplicateNames = getDuplicateTabNames(sheetTabs.map((tab) => getSheetTabName(tab)).filter(Boolean));
 
-  getSheetTabs().forEach((tab, index) => {
-    const tabName = tab.querySelector(CONFIG.SELECTORS.TAB_NAME);
-    const colorIndicator = tab.querySelector(CONFIG.SELECTORS.TAB_COLOR);
-    const tabText = tabName?.textContent.trim() || "";
+  sheetTabs.forEach((tab, index) => {
+    const tabText = getSheetTabName(tab);
     if (!tabText) return;
+    const colorIndicator = tab.querySelector(CONFIG.SELECTORS.TAB_COLOR);
 
     renderedNames.add(tabText);
-    let color = "black";
+    let color = "";
     if (colorIndicator) {
       color = window.getComputedStyle(colorIndicator).backgroundColor;
     }
@@ -383,7 +452,8 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       tabText,
       index,
       isHidden: hiddenSet.has(tabText) || isExtensionHiddenTabElement(tab),
-      isActive: tab.classList.contains("docs-sheet-active-tab"),
+      isActive: tab.classList.contains(CONFIG.CLASSES.ACTIVE_TAB),
+      isDuplicate: duplicateNames.has(tabText),
       color
     });
   });
@@ -393,7 +463,7 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
     if (!tabText || renderedNames.has(tabText)) return;
     appendTabListItem(popup, tabList, updateStats, {
       tabText,
-      index: renderedNames.size,
+      index: sheetTabs.length + renderedNames.size,
       isHidden: true,
       missingFromBar: true
     });
@@ -406,7 +476,7 @@ function populatePopupContent(popup) {
   const searchInput = popup.querySelector("#searchTabs");
 
   if (!tabList || !searchInput) {
-    console.error("❌ Popup elements not found");
+    console.error("Search Tabs: popup elements not found.");
     return;
   }
 
@@ -438,6 +508,9 @@ if (typeof module !== "undefined" && module.exports) {
     updateListItemHiddenState,
     syncTabListFromHiddenSet,
     renderHistoryList,
+    showPopupNotice,
+    parseTabColor,
+    compareTabColors,
     sortTabItems,
     bindSortHandler,
     ensureBulkActions,
