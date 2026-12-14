@@ -1,0 +1,73 @@
+name: Release
+
+# Push a tag such as v3.6.2 (matching manifest.json "version") to build the
+# extension zip and publish a GitHub release with notes from CHANGELOG.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history and tags, to find the previous release tag.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tag matches manifest.json and package.json
+        run: |
+          MANIFEST="$(node -p "require('./manifest.json').version")"
+          PACKAGE="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "v$MANIFEST" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest.json version $MANIFEST. Bump the version, then tag v$MANIFEST."
+            exit 1
+          fi
+          if [ "$PACKAGE" != "$MANIFEST" ]; then
+            echo "::error::package.json version $PACKAGE differs from manifest.json version $MANIFEST."
+            exit 1
+          fi
+
+      - name: Bundle matches sources
+        run: npm run check:bundle
+
+      - name: Tests
+        run: npm test
+
+      - name: Package
+        run: npm run package
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          PREVIOUS="$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          echo "Previous release tag: ${PREVIOUS:-none}"
+          node scripts/release-notes.js "$GITHUB_REF_NAME" "$PREVIOUS" > release-notes.md
+          cat release-notes.md
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ZIP="dist/search-tabs-${GITHUB_REF_NAME#v}.zip"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # Re-run, or a release made by hand first: refresh notes and zip.
+            gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
+            gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$ZIP" \
+              --title "$GITHUB_REF_NAME" \
+              --notes-file release-notes.md \
+              --verify-tag \
+              --latest
+          fi
