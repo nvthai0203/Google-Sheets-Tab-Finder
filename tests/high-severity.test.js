@@ -130,12 +130,12 @@ function testHistorySurvivesReloadWithoutClear() {
   assert.deepStrictEqual(afterReload.getHistoryTabs(), ["Sales Q1"]);
 }
 
-function testClearHistoryDoesNotRestoreLegacy() {
+function testEmptyHistoryDoesNotRestoreLegacy() {
   const shared = createMemoryStorage();
   shared.setItem("historyTabs", JSON.stringify(["Legacy History"]));
   const storage = loadStorageForSheet("/spreadsheets/d/SHEET_A/edit", shared);
   assert.deepStrictEqual(storage.getHistoryTabs(), ["Legacy History"]);
-  storage.clearHistory();
+  storage.setScopedTabNames(CONFIG.STORAGE_KEYS.HISTORY_TABS, []);
   assert.deepStrictEqual(storage.getHistoryTabs(), []);
 
   const afterReload = loadStorageForSheet("/spreadsheets/d/SHEET_A/edit", shared);
@@ -149,5 +149,5 @@ test("testPurgeRemovesLeftoverFavoriteKeys", testPurgeRemovesLeftoverFavoriteKey
 test("testLeftoverLegacyIgnoredWhenAnyScopedExists", testLeftoverLegacyIgnoredWhenAnyScopedExists);
 test("testCorruptJsonDoesNotThrow", testCorruptJsonDoesNotThrow);
 test("testHistorySurvivesReloadWithoutClear", testHistorySurvivesReloadWithoutClear);
-test("testClearHistoryDoesNotRestoreLegacy", testClearHistoryDoesNotRestoreLegacy);
+test("testEmptyHistoryDoesNotRestoreLegacy", testEmptyHistoryDoesNotRestoreLegacy);
 

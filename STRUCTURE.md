@@ -1,6 +1,6 @@
 # Project Structure
 
-Version: **3.6.1** (see `manifest.json`).
+Version: **3.6.2** (see `manifest.json`).
 
 ## Directory layout
 
@@ -78,6 +78,10 @@ Pushing a tag `v<version>` runs `.github/workflows/release.yml`. It fails unless
 7. `popup-content.js` — `populatePopupContent`
 8. `main.js` — hydrate, then startup
 
+## Tests
+
+Most tests `require` the source modules with small doubles. `tests/popup-behavior.test.js` runs the shipped bundle against a fake Sheets page built with `tests/helpers/mini-dom.js`, so run `npm run build` before it.
+
 ## Storage model
 
 - **Primary:** `chrome.storage.local` (requires the `storage` permission).
@@ -97,11 +101,11 @@ Pushing a tag `v<version>` runs `.github/workflows/release.yml`. It fails unless
 |------|----------------|
 | `content.bundle.js` | Generated IIFE shipped to Sheets via the manifest |
 | `main.js` | `hydrateExtensionStorage`, `addPopupButton`, Ctrl/Cmd+S shortcut, delayed Sheets init, reacting to other tabs' storage changes |
-| `popup-ui.js` | Create/toggle popup, inline HTML, theme/font, version, click-outside close, All Sheets hook (Shift/Alt + click passes through) |
+| `popup-ui.js` | Create/toggle popup, inline HTML, theme/font, version, click-outside close, keyboard/clipboard isolation (`isolatePopupEvents`), All Sheets hook (Shift/Alt + click passes through) |
 | `popup-events.js` | Theme, font, close, search, keyboard nav, quick filters |
-| `popup-content.js` | History, sort, bulk hide/show, tab list rendering |
+| `popup-content.js` | History, sort, bulk hide/show, tab list rendering, following tab bar changes while open |
 | `storage.js` | `chrome.storage.local` + cache; scoped tab lists; UI prefs |
-| `helpers.js` | DOM utilities, hidden-tab apply/watch, shortcuts, spreadsheet id |
+| `helpers.js` | DOM utilities (`setSheetTabHidden` keeps the active tab visible), hidden-tab apply/watch, shortcuts, spreadsheet id |
 | `search.js` | Fuzzy scoring and quick-filter list refresh |
 | `build-content.js` | Concatenate sources into `content.bundle.js` |
 | `package.js` | Zip runtime files for the Chrome Web Store |

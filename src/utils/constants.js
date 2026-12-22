@@ -47,8 +47,7 @@ const CONFIG = {
         TAB_COLOR: '.docs-sheet-tab-color',
         ACTIVE_TAB: '.docs-sheet-active-tab',
         SHEET_BUTTON_BAR: '.docs-sheet-button-bar',
-        SHEET_MENU_BUTTON: '.docs-sheet-menu-button',
-        CONTEXT_MENU: '.goog-menu'
+        SHEET_MENU_BUTTON: '.docs-sheet-menu-button'
     },
 
     // Class names Sheets puts on its own elements.
@@ -85,6 +84,7 @@ const CONFIG = {
         PREFIX_MATCH: 90,
         WORD_MATCH: 85,
         SUBSTRING_MATCH: 75,
+        ALL_WORDS_MATCH: 70,
         SUBSEQUENCE_MATCH: 60,
         MAX_PENALTY: 20
     }

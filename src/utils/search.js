@@ -19,6 +19,12 @@ function scoreMatch(queryRaw, textRaw) {
     if (words.some((w) => w === q)) return CONFIG.SEARCH_SCORES.WORD_MATCH;
     if (t.includes(q)) return CONFIG.SEARCH_SCORES.SUBSTRING_MATCH;
 
+    // "2024 report" finds "Report 2024": every word is there, in any order.
+    const queryWords = q.split(/\s+/);
+    if (queryWords.length > 1 && queryWords.every((w) => t.includes(w))) {
+        return CONFIG.SEARCH_SCORES.ALL_WORDS_MATCH;
+    }
+
     let qi = 0;
     for (let i = 0; i < t.length && qi < q.length; i++) {
         if (t[i] === q[qi]) qi++;
@@ -55,7 +61,8 @@ function getListItemTabName(li) {
 /**
  * Filter tab list items by query and quick filter.
  * Blank queries (including whitespace) show every item that passes the filter.
- * Non-blank queries are sorted by score descending.
+ * Non-blank queries are sorted by score descending; equal scores keep the
+ * order of `items`, so pass them in the order ties should appear.
  * @param {string} query
  * @param {HTMLElement[]} items
  * @param {{ quickFilter?: string }} [options]

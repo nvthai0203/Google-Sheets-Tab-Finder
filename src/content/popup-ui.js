@@ -45,8 +45,21 @@ function applyPopupVersion(popup, version = getExtensionVersion()) {
   return true;
 }
 
+/**
+ * Whether the popup is showing or about to. populatePopupContent shows it from
+ * a timer; until that runs, a second press must close it, not open it again.
+ */
+function isPopupOpen(popup) {
+  return Boolean(popup) && (popup.style.display === "block" || popup._openTimer != null);
+}
+
 function hidePopup(popup) {
-  if (popup) popup.style.display = "none";
+  if (popup) {
+    popup.style.display = "none";
+    clearTimeout(popup._openTimer);
+    popup._openTimer = null;
+    if (typeof stopWatchingTabsForPopup === "function") stopWatchingTabsForPopup(popup);
+  }
   if (typeof stopApplyingHiddenTabs === "function") {
     stopApplyingHiddenTabs();
   }
@@ -64,8 +77,40 @@ function createSheetTabPopup() {
   const popup = document.createElement("div");
   popup.id = "sheetTabPopup";
   popup.dataset.ready = "false";
+  isolatePopupEvents(popup);
   document.body.appendChild(popup);
   return popup;
+}
+
+// Sheets handles shortcuts on the document: without this, one pressed in the
+// search box (Ctrl+F, for example) would act on the spreadsheet.
+const POPUP_ISOLATED_EVENTS = ["keydown", "keypress", "keyup", "cut", "copy", "paste"];
+
+/**
+ * Keep keyboard and clipboard events inside the popup. The browser's default
+ * action (typing, undo in the search box, paste) still happens. Our own
+ * shortcuts are handled here because the document never sees these events.
+ */
+function isolatePopupEvents(popup) {
+  POPUP_ISOLATED_EVENTS.forEach((type) => {
+    popup.addEventListener(type, (event) => {
+      event.stopPropagation();
+      if (type !== "keydown") return;
+      if (closePopupOnEscape(popup, event)) return;
+      if (typeof onOpenPopupShortcut === "function") onOpenPopupShortcut(event);
+    });
+  });
+}
+
+/**
+ * Close the open popup on Escape, unless Escape cancels an IME composition.
+ * @returns {boolean} true if the popup was closed
+ */
+function closePopupOnEscape(popup, event) {
+  if (event?.key !== CONFIG.SHORTCUTS.CLOSE_POPUP || !isPopupOpen(popup)) return false;
+  if (typeof isImeKeyEvent === "function" && isImeKeyEvent(event)) return false;
+  hidePopup(popup);
+  return true;
 }
 
 /**
@@ -103,11 +148,8 @@ function toggleSheetTabsPopup() {
       console.error("Search Tabs: failed to load the popup:", error);
     });
 
-    document.addEventListener("keydown", (e) => {
-      if (e.key === CONFIG.SHORTCUTS.CLOSE_POPUP && popup.style.display === "block") {
-        hidePopup(popup);
-      }
-    });
+    // For presses while focus is outside the popup.
+    document.addEventListener("keydown", (e) => closePopupOnEscape(popup, e));
     document.addEventListener("mousedown", (e) => closePopupOnOutsidePress(popup, e), true);
 
     return true;
@@ -118,7 +160,7 @@ function toggleSheetTabsPopup() {
     return false;
   }
 
-  if (popup.style.display === "block") {
+  if (isPopupOpen(popup)) {
     hidePopup(popup);
     return false;
   }
@@ -363,8 +405,11 @@ if (typeof module !== "undefined" && module.exports) {
     applyPopupFontScale,
     getExtensionVersion,
     applyPopupVersion,
+    isPopupOpen,
     hidePopup,
     showPopup,
+    isolatePopupEvents,
+    closePopupOnEscape,
     getSheetTabPopup,
     createSheetTabPopup,
     getPopupHtml,

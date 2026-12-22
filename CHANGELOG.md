@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.2] - 2026-12-22
+
+### Fixed
+- Pressing Ctrl/Cmd+S twice while the page is busy opens and closes the popup. It used to list every tab twice.
+- The sheet you are on always keeps its tab in the tab bar. A hidden sheet opened by link or from Sheets' own menu, or hidden from another window, left the bar with no active tab. It stays on the hidden list and is hidden again when you leave it.
+- Shortcuts pressed in the popup no longer reach Google Sheets. Ctrl+F opened Sheets' find bar, for example.
+- Clicking a row works after Sheets re-renders the tab bar, and the open list follows tabs that are added, renamed, moved or removed.
+- Hidden names without a tab (deleted or renamed sheets): clicking one removes its row, Hide Visible no longer saves it again, and Undo shows it as hidden.
+- Escape that cancels an input-method composition no longer closes the popup.
+- Search results with the same score follow the selected sort order, not the previous query.
+
+### Changed
+- Search words match in any order: "2024 report" finds "Report 2024".
+- "Recent Searches" is now "Recent Tabs", which is what it lists.
+
 ### Development
+- `tests/popup-behavior.test.js` runs the shipped bundle against a small fake Sheets page.
+- CI runs on Node 22 and 24, and the GitHub Actions used no longer depend on Node 20.
+- Removed unused code (`hideTab`, `clearHistory`, `isDuplicateTabName`, `CONTEXT_MENU`).
 - Pushing a `v*` tag publishes a GitHub release: `.github/workflows/release.yml` checks the tag against `manifest.json`, runs the tests, builds the zip and attaches it. Notes come from this file (`scripts/release-notes.js`).
 - The release workflow also sets the release title when the release was created by hand first. Before, such a release kept an empty title (as v3.6.1 did).
 

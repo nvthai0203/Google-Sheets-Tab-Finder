@@ -281,7 +281,7 @@ function testHiddenApplyDoesNotTouchMenuAndRereadsStorage() {
     },
     querySelector(sel) {
       if (sel === CONFIG.SELECTORS.SHEET_TAB) return payroll;
-      if (sel === CONFIG.SELECTORS.CONTEXT_MENU) return menu;
+      if (sel === ".goog-menu") return menu;
       return null;
     },
   };
@@ -503,7 +503,7 @@ function testDuplicateNamesCountSheetTabsOnly() {
     },
   };
 
-  assert.strictEqual(helpers.isDuplicateTabName("Shared"), true);
+  assert.strictEqual(helpers.getDuplicateTabNames().has("Shared"), true);
   assert.strictEqual(helpers.getAllTabNames().length, 2);
 }
 
