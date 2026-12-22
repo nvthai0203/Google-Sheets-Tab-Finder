@@ -27,7 +27,7 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
   getSheetTabs().forEach((tab, index) => {
     const name = getSheetTabName(tab);
     if (!name) return;
-    tab.style.display = hiddenSet.has(name) ? "none" : "";
+    setSheetTabHidden(tab, hiddenSet.has(name));
     const li = findListItemByTabIndex(index) || findListItemByTabName(name);
     updateListItemHiddenState(li, hiddenSet.has(name));
   });
@@ -44,12 +44,39 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
   }
 
   const popup = getSheetTabPopup?.() || searchInput?.closest("#sheetTabPopup");
+  syncMissingTabRows(popup, hiddenSet, updateStats);
   if (popup && typeof refreshTabListView === "function") {
     refreshTabListView(popup);
   } else {
     searchInput?.dispatchEvent(new Event("input"));
   }
   updateStats?.();
+}
+
+/**
+ * Rebuild the rows for names that are hidden in storage but have no tab in the
+ * bar (the sheet was renamed, deleted or hidden by Sheets). They exist only
+ * while the name is in the hidden set.
+ */
+function syncMissingTabRows(popup, hiddenSet, updateStats) {
+  const tabList = popup?.querySelector?.("#tabList");
+  if (!tabList) return;
+
+  tabList.querySelectorAll("li").forEach((li) => {
+    if (li.dataset.missingFromBar === "true") li.remove();
+  });
+  const inBar = new Set(getAllTabNames());
+  const firstIndex = getSheetTabs().length;
+  [...hiddenSet]
+    .filter((name) => name && !inBar.has(name))
+    .forEach((tabText, offset) => {
+      appendTabListItem(popup, tabList, updateStats, {
+        tabText,
+        index: firstIndex + offset,
+        isHidden: true,
+        missingFromBar: true
+      });
+    });
 }
 
 function renderHistoryList(popup, historyList) {
@@ -300,7 +327,8 @@ function ensureBulkActions(popup, searchInput) {
 
     visibleLis.forEach((li) => {
       const name = getListItemName(li);
-      if (!name) return;
+      // A row without a tab is hidden already, or no longer exists.
+      if (!name || li.dataset.missingFromBar === "true") return;
 
       if (name === activeName) {
         updateListItemHiddenState(li, false);
@@ -339,6 +367,7 @@ function ensureBulkActions(popup, searchInput) {
         tab.style.display = "";
       });
     }
+    syncMissingTabRows(popup, new Set(), updateStats);
 
     showUndo("Shown all hidden tabs.", previousHiddenTabs);
 
@@ -351,18 +380,83 @@ function ensureBulkActions(popup, searchInput) {
     updateStats();
   });
 
-  const debouncedUpdateStats = debounce(updateStats, CONFIG.STATS_UPDATE_DEBOUNCE);
-  const tabsContainer = getTabsContainer();
-  if (tabsContainer) {
-    const statsObserver = new MutationObserver(() => {
-      debouncedUpdateStats();
-    });
-    statsObserver.observe(tabsContainer, { childList: true });
-  }
-
   updateStats();
   popup._updateStats = updateStats;
   return updateStats;
+}
+
+/** What the rows show about the tab bar: names in order, and the active tab. */
+function getTabBarSignature() {
+  return JSON.stringify([getAllTabNames(), getActiveTabName()]);
+}
+
+function stopWatchingTabsForPopup(popup) {
+  popup._tabsObserver?.disconnect();
+  popup._tabsObserver = null;
+}
+
+/**
+ * While the popup is open, rebuild its list when a tab is added, removed,
+ * renamed, moved or activated (e.g. by a collaborator).
+ */
+function watchTabsForPopup(popup, updateStats) {
+  stopWatchingTabsForPopup(popup);
+  // Sheets can replace the tab strip itself, so watch the bar around it.
+  const strip = getTabsContainer();
+  const target = strip?.closest?.(CONFIG.SELECTORS.SHEET_BUTTON_BAR) || strip?.parentElement || strip;
+  if (!target || typeof MutationObserver !== "function") return false;
+
+  let signature = getTabBarSignature();
+  const refresh = debounce(() => {
+    if (!popup._tabsObserver) return;
+    const next = getTabBarSignature();
+    if (next === signature) return;
+    signature = next;
+    rebuildTabList(popup, updateStats);
+  }, CONFIG.STATS_UPDATE_DEBOUNCE);
+
+  popup._tabsObserver = new MutationObserver(refresh);
+  popup._tabsObserver.observe(target, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["class"]
+  });
+  return true;
+}
+
+/** Re-render the rows, keeping the query, the selected row and the scroll position. */
+function rebuildTabList(popup, updateStats) {
+  const tabList = popup.querySelector("#tabList");
+  if (!tabList) return;
+
+  const rows = [...tabList.querySelectorAll("li")];
+  const selectedName = getListItemName(rows.find((li) => li.classList.contains("selected-tab")));
+  const scrollTop = tabList.scrollTop;
+
+  tabList.replaceChildren();
+  renderTabList(popup, tabList, popup.querySelector("#searchTabs"), updateStats);
+  const ordered = refreshTabListView(popup);
+
+  const index = ordered.findIndex((li) => getListItemName(li) === selectedName);
+  if (index >= 0) {
+    ordered.forEach((li) => li.classList.remove("selected-tab"));
+    ordered[index].classList.add("selected-tab");
+    popupSelectedIndex = index;
+  }
+  tabList.scrollTop = scrollTop;
+  updateStats?.();
+}
+
+/**
+ * The sheet tab a row stands for now. Sheets may have replaced the element the
+ * row was built from, and clicking a detached element does nothing.
+ */
+function resolveRowTab(tab, tabText) {
+  const attached = tab && tab.isConnected !== false ? tab : null;
+  if (attached && getSheetTabName(attached) === tabText) return attached;
+  return findSheetTabByName(tabText) || attached;
 }
 
 function appendTabListItem(popup, tabList, updateStats, options) {
@@ -414,15 +508,16 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   if (missingFromBar) li.dataset.missingFromBar = "true";
 
   li.addEventListener("click", () => {
-    const elTab = tab || findSheetTabByName(tabText);
+    const elTab = resolveRowTab(tab, tabText);
     if (elTab) {
-      activateSheetTab(elTab, tabText, popup);
+      activateSheetTab(elTab, getSheetTabName(elTab) || tabText, popup);
       return;
     }
 
-    // Storage-only row: clear hide state; Sheets may need All Sheets to restore the node.
+    // No such tab in the bar: forget the hidden name, and the row with it.
     showTab(tabText);
-    updateListItemHiddenState(li, false);
+    li.remove();
+    showPopupNotice(popup, `"${tabText}" is not in the tab bar. Removed it from the list.`);
     refreshTabListView(popup);
     updateStats?.();
   });
@@ -501,7 +596,9 @@ function populatePopupContent(popup) {
   bindSortHandler(popup);
   bindFloatingButtonToggle(popup);
 
-  setTimeout(() => {
+  clearTimeout(popup._openTimer);
+  popup._openTimer = setTimeout(() => {
+    popup._openTimer = null;
     const updateStats = ensureBulkActions(popup, searchInput);
     renderTabList(popup, tabList, searchInput, updateStats);
 
@@ -510,6 +607,7 @@ function populatePopupContent(popup) {
     refreshTabListView(popup);
     updateStats();
     showContextLostNoticeIfNeeded(popup);
+    watchTabsForPopup(popup, updateStats);
     searchInput.focus();
   }, 0);
 }
@@ -520,6 +618,7 @@ if (typeof module !== "undefined" && module.exports) {
     findListItemByTabName,
     updateListItemHiddenState,
     syncTabListFromHiddenSet,
+    syncMissingTabRows,
     renderHistoryList,
     showPopupNotice,
     showContextLostNoticeIfNeeded,
@@ -528,7 +627,11 @@ if (typeof module !== "undefined" && module.exports) {
     sortTabItems,
     bindSortHandler,
     ensureBulkActions,
+    resolveRowTab,
     appendTabListItem,
+    watchTabsForPopup,
+    stopWatchingTabsForPopup,
+    rebuildTabList,
     renderTabList,
     populatePopupContent
   };

@@ -7,7 +7,7 @@
 "use strict";
 
   /* ==== src/content/popup.html ==== */
-const POPUP_HTML = "<div id=\"popupHeader\">\n    <input type=\"text\" id=\"searchTabs\" placeholder=\"Search tabs...\">\n    <button id=\"closePopup\" title=\"Close (ESC)\" aria-label=\"Close popup\">❌</button>\n</div>\n\n<div class=\"popup-main-container\">\n    <ul id=\"tabList\"></ul>\n\n    <div id=\"historySection\">\n        <div class=\"history-scrollable\">\n            <div class=\"stats-container\">\n                <div id=\"tabStats\"></div>\n            </div>\n\n            <div class=\"bulk-actions-container\">\n                <div class=\"bulk-actions-buttons\">\n                    <button id=\"hideAllTabs\">Hide Visible</button>\n\n                    <button id=\"showAllTabs\">Show Hidden</button>\n                </div>\n            </div>\n\n            <div class=\"quick-filter-container\" id=\"quickFilterContainer\">\n                <button class=\"quick-filter-btn active\" data-filter=\"all\">All</button>\n                <button class=\"quick-filter-btn\" data-filter=\"visible\">Visible</button>\n                <button class=\"quick-filter-btn\" data-filter=\"hidden\">Hidden</button>\n            </div>\n\n            <div id=\"undoBar\" class=\"undo-bar\" aria-live=\"polite\">\n                <span id=\"undoMessage\">Action completed</span>\n                <button id=\"undoActionBtn\" type=\"button\">Undo</button>\n            </div>\n\n            <div class=\"recent-searches-header\">\n                <span class=\"recent-searches-icon\">⌚</span>\n                <h3 class=\"recent-searches-title\">Recent Searches</h3>\n            </div>\n            <div class=\"recent-searches-divider\"></div>\n            <ul id=\"historyList\"></ul>\n        </div>\n\n        <div class=\"history-sticky-footer\">\n            <div class=\"font-container\">\n                <select id=\"fontSizeMode\" aria-label=\"Font size\">\n                    <option value=\"0.9\">Font: Small (90%)</option>\n                    <option value=\"1\" selected>Font: Default (100%)</option>\n                    <option value=\"1.1\">Font: Medium (110%)</option>\n                    <option value=\"1.2\">Font: Large (120%)</option>\n                    <option value=\"1.3\">Font: XL (130%)</option>\n                </select>\n            </div>\n            <div class=\"theme-container\">\n                <select id=\"themeMode\" aria-label=\"Theme mode\">\n                    <option value=\"auto\">Theme: Auto</option>\n                    <option value=\"light\">Theme: Light</option>\n                    <option value=\"dark\">Theme: Dark</option>\n                </select>\n            </div>\n            <div class=\"sort-container\">\n                <select id=\"sortTabs\" aria-label=\"Sort tabs\">\n                    <option value=\"default\">Default Order</option>\n                    <option value=\"alphabetical\">Alphabetical</option>\n                    <option value=\"color\">By Color</option>\n                    <option value=\"recent\">Recently Used</option>\n                </select>\n            </div>\n            <label class=\"toggle-container\">\n                <span class=\"toggle-label-text\">\n                    Show floating button\n                </span>\n                <span class=\"switch\">\n                    <input type=\"checkbox\" id=\"toggleFloatingBtn\" checked>\n                    <span class=\"slider round\"></span>\n                </span>\n            </label>\n            <div id=\"popupVersion\" class=\"popup-version\" hidden></div>\n        </div>\n    </div>\n</div>";
+const POPUP_HTML = "<div id=\"popupHeader\">\n    <input type=\"text\" id=\"searchTabs\" placeholder=\"Search tabs...\">\n    <button id=\"closePopup\" title=\"Close (ESC)\" aria-label=\"Close popup\">❌</button>\n</div>\n\n<div class=\"popup-main-container\">\n    <ul id=\"tabList\"></ul>\n\n    <div id=\"historySection\">\n        <div class=\"history-scrollable\">\n            <div class=\"stats-container\">\n                <div id=\"tabStats\"></div>\n            </div>\n\n            <div class=\"bulk-actions-container\">\n                <div class=\"bulk-actions-buttons\">\n                    <button id=\"hideAllTabs\">Hide Visible</button>\n\n                    <button id=\"showAllTabs\">Show Hidden</button>\n                </div>\n            </div>\n\n            <div class=\"quick-filter-container\" id=\"quickFilterContainer\">\n                <button class=\"quick-filter-btn active\" data-filter=\"all\">All</button>\n                <button class=\"quick-filter-btn\" data-filter=\"visible\">Visible</button>\n                <button class=\"quick-filter-btn\" data-filter=\"hidden\">Hidden</button>\n            </div>\n\n            <div id=\"undoBar\" class=\"undo-bar\" aria-live=\"polite\">\n                <span id=\"undoMessage\">Action completed</span>\n                <button id=\"undoActionBtn\" type=\"button\">Undo</button>\n            </div>\n\n            <div class=\"recent-searches-header\">\n                <span class=\"recent-searches-icon\">⌚</span>\n                <h3 class=\"recent-searches-title\">Recent Tabs</h3>\n            </div>\n            <div class=\"recent-searches-divider\"></div>\n            <ul id=\"historyList\"></ul>\n        </div>\n\n        <div class=\"history-sticky-footer\">\n            <div class=\"font-container\">\n                <select id=\"fontSizeMode\" aria-label=\"Font size\">\n                    <option value=\"0.9\">Font: Small (90%)</option>\n                    <option value=\"1\" selected>Font: Default (100%)</option>\n                    <option value=\"1.1\">Font: Medium (110%)</option>\n                    <option value=\"1.2\">Font: Large (120%)</option>\n                    <option value=\"1.3\">Font: XL (130%)</option>\n                </select>\n            </div>\n            <div class=\"theme-container\">\n                <select id=\"themeMode\" aria-label=\"Theme mode\">\n                    <option value=\"auto\">Theme: Auto</option>\n                    <option value=\"light\">Theme: Light</option>\n                    <option value=\"dark\">Theme: Dark</option>\n                </select>\n            </div>\n            <div class=\"sort-container\">\n                <select id=\"sortTabs\" aria-label=\"Sort tabs\">\n                    <option value=\"default\">Default Order</option>\n                    <option value=\"alphabetical\">Alphabetical</option>\n                    <option value=\"color\">By Color</option>\n                    <option value=\"recent\">Recently Used</option>\n                </select>\n            </div>\n            <label class=\"toggle-container\">\n                <span class=\"toggle-label-text\">\n                    Show floating button\n                </span>\n                <span class=\"switch\">\n                    <input type=\"checkbox\" id=\"toggleFloatingBtn\" checked>\n                    <span class=\"slider round\"></span>\n                </span>\n            </label>\n            <div id=\"popupVersion\" class=\"popup-version\" hidden></div>\n        </div>\n    </div>\n</div>";
 
   /* ==== src/utils/constants.js ==== */
 // Constants and Configuration
@@ -59,8 +59,7 @@ const CONFIG = {
         TAB_COLOR: '.docs-sheet-tab-color',
         ACTIVE_TAB: '.docs-sheet-active-tab',
         SHEET_BUTTON_BAR: '.docs-sheet-button-bar',
-        SHEET_MENU_BUTTON: '.docs-sheet-menu-button',
-        CONTEXT_MENU: '.goog-menu'
+        SHEET_MENU_BUTTON: '.docs-sheet-menu-button'
     },
 
     // Class names Sheets puts on its own elements.
@@ -97,6 +96,7 @@ const CONFIG = {
         PREFIX_MATCH: 90,
         WORD_MATCH: 85,
         SUBSTRING_MATCH: 75,
+        ALL_WORDS_MATCH: 70,
         SUBSEQUENCE_MATCH: 60,
         MAX_PENALTY: 20
     }
@@ -201,6 +201,23 @@ function getSheetTabName(tab) {
  */
 function isExtensionHiddenTabElement(tab) {
     return Boolean(tab) && tab.style.display === "none";
+}
+
+function isActiveSheetTab(tab) {
+    return Boolean(tab?.classList?.contains(CONFIG.CLASSES.ACTIVE_TAB));
+}
+
+/**
+ * Hide or show one sheet tab in the tab bar. The active tab always stays
+ * visible, or the bar would show no current sheet. It can be in the hidden set
+ * when it was opened by link or from Sheets' own menu, or when another window
+ * hid it; it stays in the set and is hidden once the user leaves it.
+ * @param {HTMLElement} tab
+ * @param {boolean} hidden
+ */
+function setSheetTabHidden(tab, hidden) {
+    const display = hidden && !isActiveSheetTab(tab) ? "none" : "";
+    if (tab.style.display !== display) tab.style.display = display;
 }
 
 /**
@@ -318,15 +335,6 @@ function getDuplicateTabNames(names = getAllTabNames()) {
 }
 
 /**
- * Check if a tab name is duplicated across sheet tabs
- * @param {string} tabName - Name to check
- * @returns {boolean} True if duplicate exists
- */
-function isDuplicateTabName(tabName) {
-    return getDuplicateTabNames().has(tabName);
-}
-
-/**
  * Get the currently active tab name
  * @returns {string|null} Active tab name or null
  */
@@ -355,6 +363,7 @@ function activateSheetTab(tab, tabName, popup) {
 let hiddenTabsApplyTimer = null;
 let hiddenTabsApplyAttempts = 0;
 let hiddenTabsObserver = null;
+let lastActiveSheetTab = null;
 
 function stopApplyingHiddenTabs() {
     if (hiddenTabsApplyTimer != null) {
@@ -392,7 +401,7 @@ function keepOneSheetTabVisible(hiddenSet) {
     if (named.length === 0) return null;
     if (named.some((tab) => !hiddenSet.has(getSheetTabName(tab)))) return null;
 
-    const keep = named.find((tab) => tab.classList?.contains(CONFIG.CLASSES.ACTIVE_TAB)) || named[0];
+    const keep = named.find(isActiveSheetTab) || named[0];
     const name = getSheetTabName(keep);
     keep.style.display = "";
     hiddenSet.delete(name);
@@ -405,6 +414,7 @@ function keepOneSheetTabVisible(hiddenSet) {
  * Does not force-show other tabs — a temporary empty storage read (e.g. before
  * chrome.storage hydrate) must not wipe display:none the user already applied.
  * Explicit show paths (Show Hidden, activate) clear display themselves.
+ * The one exception is the active tab, see setSheetTabHidden.
  */
 function applyHiddenTabsNow() {
     const tabs = getSheetTabs();
@@ -415,9 +425,7 @@ function applyHiddenTabsNow() {
     keepOneSheetTabVisible(hiddenSet);
     tabs.forEach((tab) => {
         const name = getSheetTabName(tab);
-        if (name && hiddenSet.has(name)) {
-            tab.style.display = "none";
-        }
+        if (name && hiddenSet.has(name)) setSheetTabHidden(tab, true);
     });
     return true;
 }
@@ -433,7 +441,7 @@ function syncSheetTabsToHiddenSet(hiddenSet) {
     getSheetTabs().forEach((tab) => {
         const name = getSheetTabName(tab);
         if (!name) return;
-        tab.style.display = hiddenSet.has(name) ? "none" : "";
+        setSheetTabHidden(tab, hiddenSet.has(name));
     });
     keepOneSheetTabVisible(hiddenSet);
 }
@@ -454,10 +462,21 @@ function startWatchingSheetTabsForHiddenState() {
     if (!container) return false;
 
     stopWatchingSheetTabsForHiddenState();
-    hiddenTabsObserver = new MutationObserver(() => {
+    lastActiveSheetTab = getSheetTabs().find(isActiveSheetTab) || null;
+    hiddenTabsObserver = new MutationObserver((records) => {
+        // Class changes also come from hover; only a new active tab matters.
+        const onlyClasses = Boolean(records?.length) && records.every((record) => record.type === "attributes");
+        const active = getSheetTabs().find(isActiveSheetTab) || null;
+        if (onlyClasses && active === lastActiveSheetTab) return;
+        lastActiveSheetTab = active;
         applyHiddenTabsNow();
     });
-    hiddenTabsObserver.observe(container, { childList: true });
+    hiddenTabsObserver.observe(container, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class"]
+    });
     return true;
 }
 
@@ -557,13 +576,14 @@ if (typeof module !== "undefined" && module.exports) {
         getSheetTabByIndex,
         getSheetTabName,
         isExtensionHiddenTabElement,
+        isActiveSheetTab,
+        setSheetTabHidden,
         getHiddenTabStats,
         getActualHiddenCount,
         reconcileHiddenTabsWithDom,
         simulateClick,
         getAllTabNames,
         getDuplicateTabNames,
-        isDuplicateTabName,
         getActiveTabName,
         findSheetTabByName,
         activateSheetTab,
@@ -607,6 +627,12 @@ function scoreMatch(queryRaw, textRaw) {
     if (words.some((w) => w === q)) return CONFIG.SEARCH_SCORES.WORD_MATCH;
     if (t.includes(q)) return CONFIG.SEARCH_SCORES.SUBSTRING_MATCH;
 
+    // "2024 report" finds "Report 2024": every word is there, in any order.
+    const queryWords = q.split(/\s+/);
+    if (queryWords.length > 1 && queryWords.every((w) => t.includes(w))) {
+        return CONFIG.SEARCH_SCORES.ALL_WORDS_MATCH;
+    }
+
     let qi = 0;
     for (let i = 0; i < t.length && qi < q.length; i++) {
         if (t[i] === q[qi]) qi++;
@@ -643,7 +669,8 @@ function getListItemTabName(li) {
 /**
  * Filter tab list items by query and quick filter.
  * Blank queries (including whitespace) show every item that passes the filter.
- * Non-blank queries are sorted by score descending.
+ * Non-blank queries are sorted by score descending; equal scores keep the
+ * order of `items`, so pass them in the order ties should appear.
  * @param {string} query
  * @param {HTMLElement[]} items
  * @param {{ quickFilter?: string }} [options]
@@ -1175,18 +1202,6 @@ function setHiddenTabs(tabs) {
 }
 
 /**
- * Add a tab to hidden list
- * @param {string} tabName - Tab name to hide
- */
-function hideTab(tabName) {
-    const hidden = getHiddenTabs();
-    if (!hidden.includes(tabName)) {
-        hidden.push(tabName);
-        setHiddenTabs(hidden);
-    }
-}
-
-/**
  * Remove a tab from hidden list
  * @param {string} tabName - Tab name to show
  */
@@ -1219,13 +1234,6 @@ function addToHistory(tabName) {
     }
 
     setScopedTabNames(CONFIG.STORAGE_KEYS.HISTORY_TABS, history);
-}
-
-/**
- * Clear history tabs
- */
-function clearHistory() {
-    setScopedTabNames(CONFIG.STORAGE_KEYS.HISTORY_TABS, []);
 }
 
 /**
@@ -1295,11 +1303,9 @@ if (typeof module !== "undefined" && module.exports) {
         pruneStaleSpreadsheetData,
         getHiddenTabs,
         setHiddenTabs,
-        hideTab,
         showTab,
         getHistoryTabs,
         addToHistory,
-        clearHistory,
         isButtonVisible,
         setButtonVisible,
         getThemeMode,
@@ -1357,8 +1363,21 @@ function applyPopupVersion(popup, version = getExtensionVersion()) {
   return true;
 }
 
+/**
+ * Whether the popup is showing or about to. populatePopupContent shows it from
+ * a timer; until that runs, a second press must close it, not open it again.
+ */
+function isPopupOpen(popup) {
+  return Boolean(popup) && (popup.style.display === "block" || popup._openTimer != null);
+}
+
 function hidePopup(popup) {
-  if (popup) popup.style.display = "none";
+  if (popup) {
+    popup.style.display = "none";
+    clearTimeout(popup._openTimer);
+    popup._openTimer = null;
+    if (typeof stopWatchingTabsForPopup === "function") stopWatchingTabsForPopup(popup);
+  }
   if (typeof stopApplyingHiddenTabs === "function") {
     stopApplyingHiddenTabs();
   }
@@ -1376,8 +1395,40 @@ function createSheetTabPopup() {
   const popup = document.createElement("div");
   popup.id = "sheetTabPopup";
   popup.dataset.ready = "false";
+  isolatePopupEvents(popup);
   document.body.appendChild(popup);
   return popup;
+}
+
+// Sheets handles shortcuts on the document: without this, one pressed in the
+// search box (Ctrl+F, for example) would act on the spreadsheet.
+const POPUP_ISOLATED_EVENTS = ["keydown", "keypress", "keyup", "cut", "copy", "paste"];
+
+/**
+ * Keep keyboard and clipboard events inside the popup. The browser's default
+ * action (typing, undo in the search box, paste) still happens. Our own
+ * shortcuts are handled here because the document never sees these events.
+ */
+function isolatePopupEvents(popup) {
+  POPUP_ISOLATED_EVENTS.forEach((type) => {
+    popup.addEventListener(type, (event) => {
+      event.stopPropagation();
+      if (type !== "keydown") return;
+      if (closePopupOnEscape(popup, event)) return;
+      if (typeof onOpenPopupShortcut === "function") onOpenPopupShortcut(event);
+    });
+  });
+}
+
+/**
+ * Close the open popup on Escape, unless Escape cancels an IME composition.
+ * @returns {boolean} true if the popup was closed
+ */
+function closePopupOnEscape(popup, event) {
+  if (event?.key !== CONFIG.SHORTCUTS.CLOSE_POPUP || !isPopupOpen(popup)) return false;
+  if (typeof isImeKeyEvent === "function" && isImeKeyEvent(event)) return false;
+  hidePopup(popup);
+  return true;
 }
 
 /**
@@ -1415,11 +1466,8 @@ function toggleSheetTabsPopup() {
       console.error("Search Tabs: failed to load the popup:", error);
     });
 
-    document.addEventListener("keydown", (e) => {
-      if (e.key === CONFIG.SHORTCUTS.CLOSE_POPUP && popup.style.display === "block") {
-        hidePopup(popup);
-      }
-    });
+    // For presses while focus is outside the popup.
+    document.addEventListener("keydown", (e) => closePopupOnEscape(popup, e));
     document.addEventListener("mousedown", (e) => closePopupOnOutsidePress(popup, e), true);
 
     return true;
@@ -1430,7 +1478,7 @@ function toggleSheetTabsPopup() {
     return false;
   }
 
-  if (popup.style.display === "block") {
+  if (isPopupOpen(popup)) {
     hidePopup(popup);
     return false;
   }
@@ -1675,8 +1723,11 @@ if (typeof module !== "undefined" && module.exports) {
     applyPopupFontScale,
     getExtensionVersion,
     applyPopupVersion,
+    isPopupOpen,
     hidePopup,
     showPopup,
+    isolatePopupEvents,
+    closePopupOnEscape,
     getSheetTabPopup,
     createSheetTabPopup,
     getPopupHtml,
@@ -1792,11 +1843,10 @@ function refreshTabListView(popup) {
   const q = searchInput?.value || "";
   const currentQuickFilter = popup.dataset.quickFilter || "all";
   const items = [...tabListEl.querySelectorAll("li")].filter((li) => li.id !== "tabNotFound");
-  const hits = filterAndSortTabs(q, items, { quickFilter: currentQuickFilter });
-
-  const ordered = isBlankSearchQuery(q)
-    ? sortTabItems(hits.map((hit) => hit.li), popup.querySelector("#sortTabs")?.value || "default")
-    : hits.map((hit) => hit.li);
+  // Sort before scoring: the DOM order is left over from the previous query, so
+  // equally good matches would otherwise depend on what was typed before.
+  const sorted = sortTabItems(items, popup.querySelector("#sortTabs")?.value || "default");
+  const ordered = filterAndSortTabs(q, sorted, { quickFilter: currentQuickFilter }).map((hit) => hit.li);
 
   ordered.forEach((li) => tabListEl.appendChild(li));
 
@@ -1929,7 +1979,7 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
   getSheetTabs().forEach((tab, index) => {
     const name = getSheetTabName(tab);
     if (!name) return;
-    tab.style.display = hiddenSet.has(name) ? "none" : "";
+    setSheetTabHidden(tab, hiddenSet.has(name));
     const li = findListItemByTabIndex(index) || findListItemByTabName(name);
     updateListItemHiddenState(li, hiddenSet.has(name));
   });
@@ -1946,12 +1996,39 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
   }
 
   const popup = getSheetTabPopup?.() || searchInput?.closest("#sheetTabPopup");
+  syncMissingTabRows(popup, hiddenSet, updateStats);
   if (popup && typeof refreshTabListView === "function") {
     refreshTabListView(popup);
   } else {
     searchInput?.dispatchEvent(new Event("input"));
   }
   updateStats?.();
+}
+
+/**
+ * Rebuild the rows for names that are hidden in storage but have no tab in the
+ * bar (the sheet was renamed, deleted or hidden by Sheets). They exist only
+ * while the name is in the hidden set.
+ */
+function syncMissingTabRows(popup, hiddenSet, updateStats) {
+  const tabList = popup?.querySelector?.("#tabList");
+  if (!tabList) return;
+
+  tabList.querySelectorAll("li").forEach((li) => {
+    if (li.dataset.missingFromBar === "true") li.remove();
+  });
+  const inBar = new Set(getAllTabNames());
+  const firstIndex = getSheetTabs().length;
+  [...hiddenSet]
+    .filter((name) => name && !inBar.has(name))
+    .forEach((tabText, offset) => {
+      appendTabListItem(popup, tabList, updateStats, {
+        tabText,
+        index: firstIndex + offset,
+        isHidden: true,
+        missingFromBar: true
+      });
+    });
 }
 
 function renderHistoryList(popup, historyList) {
@@ -2202,7 +2279,8 @@ function ensureBulkActions(popup, searchInput) {
 
     visibleLis.forEach((li) => {
       const name = getListItemName(li);
-      if (!name) return;
+      // A row without a tab is hidden already, or no longer exists.
+      if (!name || li.dataset.missingFromBar === "true") return;
 
       if (name === activeName) {
         updateListItemHiddenState(li, false);
@@ -2241,6 +2319,7 @@ function ensureBulkActions(popup, searchInput) {
         tab.style.display = "";
       });
     }
+    syncMissingTabRows(popup, new Set(), updateStats);
 
     showUndo("Shown all hidden tabs.", previousHiddenTabs);
 
@@ -2253,18 +2332,83 @@ function ensureBulkActions(popup, searchInput) {
     updateStats();
   });
 
-  const debouncedUpdateStats = debounce(updateStats, CONFIG.STATS_UPDATE_DEBOUNCE);
-  const tabsContainer = getTabsContainer();
-  if (tabsContainer) {
-    const statsObserver = new MutationObserver(() => {
-      debouncedUpdateStats();
-    });
-    statsObserver.observe(tabsContainer, { childList: true });
-  }
-
   updateStats();
   popup._updateStats = updateStats;
   return updateStats;
+}
+
+/** What the rows show about the tab bar: names in order, and the active tab. */
+function getTabBarSignature() {
+  return JSON.stringify([getAllTabNames(), getActiveTabName()]);
+}
+
+function stopWatchingTabsForPopup(popup) {
+  popup._tabsObserver?.disconnect();
+  popup._tabsObserver = null;
+}
+
+/**
+ * While the popup is open, rebuild its list when a tab is added, removed,
+ * renamed, moved or activated (e.g. by a collaborator).
+ */
+function watchTabsForPopup(popup, updateStats) {
+  stopWatchingTabsForPopup(popup);
+  // Sheets can replace the tab strip itself, so watch the bar around it.
+  const strip = getTabsContainer();
+  const target = strip?.closest?.(CONFIG.SELECTORS.SHEET_BUTTON_BAR) || strip?.parentElement || strip;
+  if (!target || typeof MutationObserver !== "function") return false;
+
+  let signature = getTabBarSignature();
+  const refresh = debounce(() => {
+    if (!popup._tabsObserver) return;
+    const next = getTabBarSignature();
+    if (next === signature) return;
+    signature = next;
+    rebuildTabList(popup, updateStats);
+  }, CONFIG.STATS_UPDATE_DEBOUNCE);
+
+  popup._tabsObserver = new MutationObserver(refresh);
+  popup._tabsObserver.observe(target, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["class"]
+  });
+  return true;
+}
+
+/** Re-render the rows, keeping the query, the selected row and the scroll position. */
+function rebuildTabList(popup, updateStats) {
+  const tabList = popup.querySelector("#tabList");
+  if (!tabList) return;
+
+  const rows = [...tabList.querySelectorAll("li")];
+  const selectedName = getListItemName(rows.find((li) => li.classList.contains("selected-tab")));
+  const scrollTop = tabList.scrollTop;
+
+  tabList.replaceChildren();
+  renderTabList(popup, tabList, popup.querySelector("#searchTabs"), updateStats);
+  const ordered = refreshTabListView(popup);
+
+  const index = ordered.findIndex((li) => getListItemName(li) === selectedName);
+  if (index >= 0) {
+    ordered.forEach((li) => li.classList.remove("selected-tab"));
+    ordered[index].classList.add("selected-tab");
+    popupSelectedIndex = index;
+  }
+  tabList.scrollTop = scrollTop;
+  updateStats?.();
+}
+
+/**
+ * The sheet tab a row stands for now. Sheets may have replaced the element the
+ * row was built from, and clicking a detached element does nothing.
+ */
+function resolveRowTab(tab, tabText) {
+  const attached = tab && tab.isConnected !== false ? tab : null;
+  if (attached && getSheetTabName(attached) === tabText) return attached;
+  return findSheetTabByName(tabText) || attached;
 }
 
 function appendTabListItem(popup, tabList, updateStats, options) {
@@ -2316,15 +2460,16 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   if (missingFromBar) li.dataset.missingFromBar = "true";
 
   li.addEventListener("click", () => {
-    const elTab = tab || findSheetTabByName(tabText);
+    const elTab = resolveRowTab(tab, tabText);
     if (elTab) {
-      activateSheetTab(elTab, tabText, popup);
+      activateSheetTab(elTab, getSheetTabName(elTab) || tabText, popup);
       return;
     }
 
-    // Storage-only row: clear hide state; Sheets may need All Sheets to restore the node.
+    // No such tab in the bar: forget the hidden name, and the row with it.
     showTab(tabText);
-    updateListItemHiddenState(li, false);
+    li.remove();
+    showPopupNotice(popup, `"${tabText}" is not in the tab bar. Removed it from the list.`);
     refreshTabListView(popup);
     updateStats?.();
   });
@@ -2403,7 +2548,9 @@ function populatePopupContent(popup) {
   bindSortHandler(popup);
   bindFloatingButtonToggle(popup);
 
-  setTimeout(() => {
+  clearTimeout(popup._openTimer);
+  popup._openTimer = setTimeout(() => {
+    popup._openTimer = null;
     const updateStats = ensureBulkActions(popup, searchInput);
     renderTabList(popup, tabList, searchInput, updateStats);
 
@@ -2412,6 +2559,7 @@ function populatePopupContent(popup) {
     refreshTabListView(popup);
     updateStats();
     showContextLostNoticeIfNeeded(popup);
+    watchTabsForPopup(popup, updateStats);
     searchInput.focus();
   }, 0);
 }
@@ -2422,6 +2570,7 @@ if (typeof module !== "undefined" && module.exports) {
     findListItemByTabName,
     updateListItemHiddenState,
     syncTabListFromHiddenSet,
+    syncMissingTabRows,
     renderHistoryList,
     showPopupNotice,
     showContextLostNoticeIfNeeded,
@@ -2430,7 +2579,11 @@ if (typeof module !== "undefined" && module.exports) {
     sortTabItems,
     bindSortHandler,
     ensureBulkActions,
+    resolveRowTab,
     appendTabListItem,
+    watchTabsForPopup,
+    stopWatchingTabsForPopup,
+    rebuildTabList,
     renderTabList,
     populatePopupContent
   };

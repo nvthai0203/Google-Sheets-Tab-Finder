@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.6.1**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
+Chrome extension (Manifest V3, **v3.6.2**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -11,7 +11,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 
 ### Smart Search and Navigation
 - Fuzzy search with Vietnamese diacritics normalization (`đ`/`Đ` → `d`).
-- Relevance scoring (exact, prefix, word, substring, subsequence).
+- Relevance scoring (exact, prefix, word, substring, all words in any order, subsequence).
 - Keyboard navigation (`ArrowUp`, `ArrowDown`, `Enter`).
 - Quick switch by click or keyboard.
 - Clicking a hidden tab unhides it, then activates it.
@@ -22,6 +22,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 - Real-time stats: total, hidden, visible.
 - Hidden tabs stay in sync across browser tabs showing the same spreadsheet.
 - Hiding is visual only: it hides the tab in your tab bar, not the sheet itself.
+- The sheet you are on always keeps its tab, even if it is on the hidden list; it is hidden again when you leave it.
 
 ### Filters
 - Quick filters: `All`, `Visible`, `Hidden`.
@@ -47,6 +48,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 - The button and shortcut appear only in the spreadsheet editor, not on the Sheets home page or published/preview pages.
 - After the extension updates, reload open Sheets tabs; until then changes are kept in memory only, and the popup says so.
 - `Esc` or a click outside the popup: close it.
+- Shortcuts pressed while typing in the popup stay there: `Ctrl + Z` undoes your typing, not a change in the spreadsheet.
 
 ## Installation
 
@@ -59,7 +61,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 
 ## Development
 
-Requires Node.js 20 or later. There are no npm dependencies, so no `npm install` is needed.
+Requires Node.js 22 or later. There are no npm dependencies, so no `npm install` is needed.
 
 The shipped content script is the committed IIFE bundle `src/content/content.bundle.js`; it also embeds `src/content/popup.html`. After editing any file under `src/utils/`, `src/content/*.js` or `popup.html`, rebuild before reloading the extension:
 
@@ -67,7 +69,7 @@ The shipped content script is the committed IIFE bundle `src/content/content.bun
 npm run build
 ```
 
-Run the tests (they `require` the individual source modules, not the bundle):
+Run the tests. Most `require` the individual source modules; `popup-behavior.test.js` runs the built bundle, so rebuild first:
 
 ```bash
 npm test
@@ -93,14 +95,14 @@ Every push and pull request runs these steps in GitHub Actions (`.github/workflo
 2. Tag that commit and push the tag:
 
 ```bash
-git tag v3.6.2
+git tag v3.6.3
 ```
 
 ```bash
-git push origin v3.6.2
+git push origin v3.6.3
 ```
 
-`.github/workflows/release.yml` then checks that the tag matches the manifest version, runs the bundle check and tests, builds the zip and publishes a GitHub release. The notes come from the version's CHANGELOG section, plus any versions released since the previous tag that had no tag of their own. Preview them with `npm run release-notes -- v3.6.2 v3.6.1`.
+`.github/workflows/release.yml` then checks that the tag matches the manifest version, runs the bundle check and tests, builds the zip and publishes a GitHub release. The notes come from the version's CHANGELOG section, plus any versions released since the previous tag that had no tag of their own. Preview them with `npm run release-notes -- v3.6.3 v3.6.2`.
 
 Uploading the zip to the Chrome Web Store is still a manual step.
 
@@ -174,7 +176,7 @@ Tab lists are scoped per spreadsheet. UI prefs are global across Sheets:
 | `popupThemeMode` | Global | `auto` \| `light` \| `dark`. |
 | `popupFontScale` | Global | `0.9` \| `1` \| `1.1` \| `1.2` \| `1.3`. |
 
-Hidden tabs are stored by name, so renaming a hidden tab (for example by a collaborator) leaves the old name behind. It appears in the list as “hidden — not in tab bar”; click it to clear it.
+Hidden tabs are stored by name, so renaming a hidden tab (for example by a collaborator) leaves the old name behind. It appears in the list as “hidden — not in tab bar”; click it to remove it.
 
 Published spreadsheet URLs (`/spreadsheets/d/e/{id}`) use a distinct storage id so they do not collide with id `e`. Node tests without `chrome` fall back to `localStorage` only.
 

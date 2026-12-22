@@ -93,6 +93,23 @@ function isExtensionHiddenTabElement(tab) {
     return Boolean(tab) && tab.style.display === "none";
 }
 
+function isActiveSheetTab(tab) {
+    return Boolean(tab?.classList?.contains(CONFIG.CLASSES.ACTIVE_TAB));
+}
+
+/**
+ * Hide or show one sheet tab in the tab bar. The active tab always stays
+ * visible, or the bar would show no current sheet. It can be in the hidden set
+ * when it was opened by link or from Sheets' own menu, or when another window
+ * hid it; it stays in the set and is hidden once the user leaves it.
+ * @param {HTMLElement} tab
+ * @param {boolean} hidden
+ */
+function setSheetTabHidden(tab, hidden) {
+    const display = hidden && !isActiveSheetTab(tab) ? "none" : "";
+    if (tab.style.display !== display) tab.style.display = display;
+}
+
 /**
  * Stats for extension-hidden tabs.
  * Storage is the source of truth — Sheets may remove display:none tabs from the
@@ -208,15 +225,6 @@ function getDuplicateTabNames(names = getAllTabNames()) {
 }
 
 /**
- * Check if a tab name is duplicated across sheet tabs
- * @param {string} tabName - Name to check
- * @returns {boolean} True if duplicate exists
- */
-function isDuplicateTabName(tabName) {
-    return getDuplicateTabNames().has(tabName);
-}
-
-/**
  * Get the currently active tab name
  * @returns {string|null} Active tab name or null
  */
@@ -245,6 +253,7 @@ function activateSheetTab(tab, tabName, popup) {
 let hiddenTabsApplyTimer = null;
 let hiddenTabsApplyAttempts = 0;
 let hiddenTabsObserver = null;
+let lastActiveSheetTab = null;
 
 function stopApplyingHiddenTabs() {
     if (hiddenTabsApplyTimer != null) {
@@ -282,7 +291,7 @@ function keepOneSheetTabVisible(hiddenSet) {
     if (named.length === 0) return null;
     if (named.some((tab) => !hiddenSet.has(getSheetTabName(tab)))) return null;
 
-    const keep = named.find((tab) => tab.classList?.contains(CONFIG.CLASSES.ACTIVE_TAB)) || named[0];
+    const keep = named.find(isActiveSheetTab) || named[0];
     const name = getSheetTabName(keep);
     keep.style.display = "";
     hiddenSet.delete(name);
@@ -295,6 +304,7 @@ function keepOneSheetTabVisible(hiddenSet) {
  * Does not force-show other tabs — a temporary empty storage read (e.g. before
  * chrome.storage hydrate) must not wipe display:none the user already applied.
  * Explicit show paths (Show Hidden, activate) clear display themselves.
+ * The one exception is the active tab, see setSheetTabHidden.
  */
 function applyHiddenTabsNow() {
     const tabs = getSheetTabs();
@@ -305,9 +315,7 @@ function applyHiddenTabsNow() {
     keepOneSheetTabVisible(hiddenSet);
     tabs.forEach((tab) => {
         const name = getSheetTabName(tab);
-        if (name && hiddenSet.has(name)) {
-            tab.style.display = "none";
-        }
+        if (name && hiddenSet.has(name)) setSheetTabHidden(tab, true);
     });
     return true;
 }
@@ -323,7 +331,7 @@ function syncSheetTabsToHiddenSet(hiddenSet) {
     getSheetTabs().forEach((tab) => {
         const name = getSheetTabName(tab);
         if (!name) return;
-        tab.style.display = hiddenSet.has(name) ? "none" : "";
+        setSheetTabHidden(tab, hiddenSet.has(name));
     });
     keepOneSheetTabVisible(hiddenSet);
 }
@@ -344,10 +352,21 @@ function startWatchingSheetTabsForHiddenState() {
     if (!container) return false;
 
     stopWatchingSheetTabsForHiddenState();
-    hiddenTabsObserver = new MutationObserver(() => {
+    lastActiveSheetTab = getSheetTabs().find(isActiveSheetTab) || null;
+    hiddenTabsObserver = new MutationObserver((records) => {
+        // Class changes also come from hover; only a new active tab matters.
+        const onlyClasses = Boolean(records?.length) && records.every((record) => record.type === "attributes");
+        const active = getSheetTabs().find(isActiveSheetTab) || null;
+        if (onlyClasses && active === lastActiveSheetTab) return;
+        lastActiveSheetTab = active;
         applyHiddenTabsNow();
     });
-    hiddenTabsObserver.observe(container, { childList: true });
+    hiddenTabsObserver.observe(container, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class"]
+    });
     return true;
 }
 
@@ -447,13 +466,14 @@ if (typeof module !== "undefined" && module.exports) {
         getSheetTabByIndex,
         getSheetTabName,
         isExtensionHiddenTabElement,
+        isActiveSheetTab,
+        setSheetTabHidden,
         getHiddenTabStats,
         getActualHiddenCount,
         reconcileHiddenTabsWithDom,
         simulateClick,
         getAllTabNames,
         getDuplicateTabNames,
-        isDuplicateTabName,
         getActiveTabName,
         findSheetTabByName,
         activateSheetTab,

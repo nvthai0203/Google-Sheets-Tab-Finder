@@ -95,11 +95,10 @@ function refreshTabListView(popup) {
   const q = searchInput?.value || "";
   const currentQuickFilter = popup.dataset.quickFilter || "all";
   const items = [...tabListEl.querySelectorAll("li")].filter((li) => li.id !== "tabNotFound");
-  const hits = filterAndSortTabs(q, items, { quickFilter: currentQuickFilter });
-
-  const ordered = isBlankSearchQuery(q)
-    ? sortTabItems(hits.map((hit) => hit.li), popup.querySelector("#sortTabs")?.value || "default")
-    : hits.map((hit) => hit.li);
+  // Sort before scoring: the DOM order is left over from the previous query, so
+  // equally good matches would otherwise depend on what was typed before.
+  const sorted = sortTabItems(items, popup.querySelector("#sortTabs")?.value || "default");
+  const ordered = filterAndSortTabs(q, sorted, { quickFilter: currentQuickFilter }).map((hit) => hit.li);
 
   ordered.forEach((li) => tabListEl.appendChild(li));
 

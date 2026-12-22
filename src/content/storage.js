@@ -487,18 +487,6 @@ function setHiddenTabs(tabs) {
 }
 
 /**
- * Add a tab to hidden list
- * @param {string} tabName - Tab name to hide
- */
-function hideTab(tabName) {
-    const hidden = getHiddenTabs();
-    if (!hidden.includes(tabName)) {
-        hidden.push(tabName);
-        setHiddenTabs(hidden);
-    }
-}
-
-/**
  * Remove a tab from hidden list
  * @param {string} tabName - Tab name to show
  */
@@ -531,13 +519,6 @@ function addToHistory(tabName) {
     }
 
     setScopedTabNames(CONFIG.STORAGE_KEYS.HISTORY_TABS, history);
-}
-
-/**
- * Clear history tabs
- */
-function clearHistory() {
-    setScopedTabNames(CONFIG.STORAGE_KEYS.HISTORY_TABS, []);
 }
 
 /**
@@ -607,11 +588,9 @@ if (typeof module !== "undefined" && module.exports) {
         pruneStaleSpreadsheetData,
         getHiddenTabs,
         setHiddenTabs,
-        hideTab,
         showTab,
         getHistoryTabs,
         addToHistory,
-        clearHistory,
         isButtonVisible,
         setButtonVisible,
         getThemeMode,
