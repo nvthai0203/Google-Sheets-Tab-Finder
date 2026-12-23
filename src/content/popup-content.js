@@ -233,6 +233,12 @@ function sortTabItems(items, sortType = "default") {
   }
 }
 
+/** Favorites first; the order inside each group stays as it was. */
+function pinFavoriteItems(items) {
+  const isFavorite = (li) => li.dataset?.isFavorite === "true";
+  return [...items.filter(isFavorite), ...items.filter((li) => !isFavorite(li))];
+}
+
 function bindSortHandler(popup) {
   const sortSelect = popup.querySelector("#sortTabs");
   if (!sortSelect || sortSelect.dataset.bound) return;
@@ -428,6 +434,19 @@ function watchTabsForPopup(popup, updateStats) {
 
 /** Re-render the rows, keeping the query, the selected row and the scroll position. */
 function rebuildTabList(popup, updateStats) {
+  refreshKeepingPlace(popup, (tabList) => {
+    tabList.replaceChildren();
+    renderTabList(popup, tabList, popup.querySelector("#searchTabs"), updateStats);
+  });
+  updateStats?.();
+}
+
+/**
+ * Change the rows, then filter and sort them again without moving the selection
+ * or the scroll position.
+ * @param {(tabList: HTMLElement) => void} change
+ */
+function refreshKeepingPlace(popup, change) {
   const tabList = popup.querySelector("#tabList");
   if (!tabList) return;
 
@@ -435,8 +454,7 @@ function rebuildTabList(popup, updateStats) {
   const selectedName = getListItemName(rows.find((li) => li.classList.contains("selected-tab")));
   const scrollTop = tabList.scrollTop;
 
-  tabList.replaceChildren();
-  renderTabList(popup, tabList, popup.querySelector("#searchTabs"), updateStats);
+  change(tabList);
   const ordered = refreshTabListView(popup);
 
   const index = ordered.findIndex((li) => getListItemName(li) === selectedName);
@@ -446,7 +464,41 @@ function rebuildTabList(popup, updateStats) {
     popupSelectedIndex = index;
   }
   tabList.scrollTop = scrollTop;
-  updateStats?.();
+}
+
+function setRowFavorite(li, isFavorite) {
+  li.dataset.isFavorite = isFavorite ? "true" : "false";
+  const star = li.querySelector(".favorite-btn");
+  if (!star) return;
+  star.textContent = isFavorite ? "★" : "☆";
+  star.title = isFavorite ? "Remove from favorites" : "Add to favorites";
+  star.setAttribute("aria-label", `${star.title}: ${getListItemName(li)}`);
+  star.setAttribute("aria-pressed", String(isFavorite));
+}
+
+/** Make the stars match storage and move favorites to the top. */
+function syncFavoriteRows(popup) {
+  const favorites = new Set(getFavoriteTabs());
+  refreshKeepingPlace(popup, (tabList) => {
+    tabList.querySelectorAll(".tab-item").forEach((li) => {
+      setRowFavorite(li, favorites.has(getListItemName(li)));
+    });
+  });
+}
+
+function createFavoriteButton(popup, tabText) {
+  const star = document.createElement("button");
+  star.type = "button";
+  star.className = "favorite-btn";
+  star.addEventListener("click", (event) => {
+    // The row's own click would open the tab.
+    event.stopPropagation();
+    toggleFavoriteTab(tabText);
+    syncFavoriteRows(popup);
+    // Moving the row drops focus to the page, where typing would edit cells.
+    popup.querySelector("#searchTabs")?.focus();
+  });
+  return star;
 }
 
 /**
@@ -468,7 +520,8 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     isActive = false,
     color = "",
     missingFromBar = false,
-    isDuplicate = false
+    isDuplicate = false,
+    isFavorite = false
   } = options;
 
   const li = document.createElement("li");
@@ -502,7 +555,12 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   li.dataset.tabName = tabText;
   li.dataset.tabIndex = String(index);
   li.dataset.tabColor = color;
-  if (missingFromBar) li.dataset.missingFromBar = "true";
+  if (missingFromBar) {
+    li.dataset.missingFromBar = "true";
+  } else {
+    li.appendChild(createFavoriteButton(popup, tabText));
+    setRowFavorite(li, isFavorite);
+  }
 
   li.addEventListener("click", () => {
     const elTab = resolveRowTab(tab, tabText);
@@ -535,6 +593,7 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
   const hiddenSet = new Set(hiddenTabs);
   applyHiddenTabsFromStorage();
 
+  const favorites = new Set(getFavoriteTabs());
   const renderedNames = new Set();
   const sheetTabs = getSheetTabs();
   // One pass over the names instead of re-scanning the tab bar per row.
@@ -558,6 +617,7 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       isHidden: hiddenSet.has(tabText) || isExtensionHiddenTabElement(tab),
       isActive: tab.classList.contains(CONFIG.CLASSES.ACTIVE_TAB),
       isDuplicate: duplicateNames.has(tabText),
+      isFavorite: favorites.has(tabText),
       color
     });
   });
@@ -622,6 +682,8 @@ if (typeof module !== "undefined" && module.exports) {
     parseTabColor,
     compareTabColors,
     sortTabItems,
+    pinFavoriteItems,
+    syncFavoriteRows,
     bindSortHandler,
     ensureBulkActions,
     resolveRowTab,

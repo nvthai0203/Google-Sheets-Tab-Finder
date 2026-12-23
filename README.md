@@ -1,6 +1,6 @@
 # Search Tabs - Google Sheets
 
-Chrome extension (Manifest V3, **v3.6.3**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
+Chrome extension (Manifest V3, **v3.7.0**) that helps you find, organize, and jump between Google Sheets tabs quickly — with search, filters, and a customizable UI.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -24,8 +24,13 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 - Hiding is visual only: it hides the tab in your tab bar, not the sheet itself.
 - The sheet you are on always keeps its tab, even if it is on the hidden list; it is hidden again when you leave it.
 
+### Favorites
+- Point at a tab in the list and click its star to mark it as a favorite. Click again to unmark it.
+- Favorites are pinned at the top of the list; while searching, the best match still comes first.
+- Saved per spreadsheet and kept in sync across browser tabs.
+
 ### Filters
-- Quick filters: `All`, `Visible`, `Hidden`.
+- Quick filters: `All`, `Visible`, `Hidden`, `Favorite`.
 - Quick filter combines with search query; filter and sort reapply when the popup reopens.
 
 ### Sorting and History
@@ -117,7 +122,7 @@ Uploading the zip to the Chrome Web Store is still a manual step.
 ### Daily Workflow
 1. Open popup.
 2. Search tab name.
-3. (Optional) apply quick filter (`All`, `Visible`, `Hidden`).
+3. (Optional) apply quick filter (`All`, `Visible`, `Hidden`, `Favorite`).
 4. Navigate with keyboard or click to switch.
 5. Use hide/show to keep the list focused.
 
@@ -171,12 +176,15 @@ Tab lists are scoped per spreadsheet. UI prefs are global across Sheets:
 |-----|--------|---------|
 | `gstf:hiddenTabs:{spreadsheetId}` | Per spreadsheet | Hidden tab names. Unscoped `hiddenTabs` migrates to the first spreadsheet that reads it, then is removed. |
 | `gstf:historyTabs:{spreadsheetId}` | Per spreadsheet | Recent tab names (max 10). |
+| `gstf:favoriteTabs:{spreadsheetId}` | Per spreadsheet | Favorite tab names. |
 | `gstf:lastSeen:{spreadsheetId}` | Per spreadsheet | Last time the spreadsheet was opened (ms), used for pruning. |
 | `floatingButtonVisible` | Global | Floating button visibility (`"true"` / `"false"`). Renamed from `eaglexBtnVisible`, which is migrated. |
 | `popupThemeMode` | Global | `auto` \| `light` \| `dark`. |
 | `popupFontScale` | Global | `0.9` \| `1` \| `1.1` \| `1.2` \| `1.3`. |
 
 Hidden tabs are stored by name, so renaming a hidden tab (for example by a collaborator) leaves the old name behind. It appears in the list as “hidden — not in tab bar”; click it to remove it.
+
+Favorites are stored by name too: a renamed tab has to be marked again.
 
 Published spreadsheet URLs (`/spreadsheets/d/e/{id}`) use a distinct storage id so they do not collide with id `e`. Node tests without `chrome` fall back to `localStorage` only.
 
@@ -185,7 +193,7 @@ Published spreadsheet URLs (`/spreadsheets/d/e/{id}`) use a distinct storage id 
 - Host permission: `https://docs.google.com/spreadsheets/*`
   - Required to run content scripts inside Google Sheets.
 - `storage`
-  - Required for `chrome.storage.local` (hide / history / prefs).
+  - Required for `chrome.storage.local` (hide / history / favorites / prefs).
 
 No web-accessible resources: the popup markup is bundled into the content script, so web pages cannot detect that the extension is installed by probing for its files.
 

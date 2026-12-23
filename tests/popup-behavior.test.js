@@ -1,5 +1,5 @@
 // Runs the shipped bundle against a small fake Sheets page and acts like a
-// user. Covers the bugs fixed in 3.6.2.
+// user. Covers the bugs fixed in 3.6.2 and later features.
 const test = require("node:test");
 const assert = require("assert");
 const fs = require("fs");
@@ -8,6 +8,7 @@ const { createDom } = require("./helpers/mini-dom.js");
 
 const BUNDLE = fs.readFileSync(path.join(__dirname, "../src/content/content.bundle.js"), "utf8");
 const HIDDEN_KEY = "gstf:hiddenTabs:SHEET_A";
+const FAVORITE_KEY = "gstf:favoriteTabs:SHEET_A";
 // Same delay as CONFIG.STATS_UPDATE_DEBOUNCE, which delays list updates.
 const LIST_UPDATE_MS = 200;
 
@@ -21,7 +22,7 @@ async function wait(ms = 0) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function openSheets({ tabs = ["A", "B", "C"], active = "A", hidden = [] } = {}) {
+async function openSheets({ tabs = ["A", "B", "C"], active = "A", hidden = [], favorites = null } = {}) {
   const dom = createDom();
   const { document, window, Event } = dom;
 
@@ -55,6 +56,7 @@ async function openSheets({ tabs = ["A", "B", "C"], active = "A", hidden = [] } 
   renderBar(tabs, active);
 
   const store = { [HIDDEN_KEY]: JSON.stringify(hidden) };
+  if (favorites) store[FAVORITE_KEY] = JSON.stringify(favorites);
   const storageListeners = [];
   const chrome = {
     runtime: { getManifest: () => ({ version: "0.0.0" }) },
@@ -101,6 +103,10 @@ async function openSheets({ tabs = ["A", "B", "C"], active = "A", hidden = [] } 
     row: (name) => rows().find((li) => li.dataset.tabName === name),
     visibleTabs: () => strip.children.filter((tab) => tab.style.display !== "none").map((tab) => tab.textContent),
     hidden: () => JSON.parse(store[HIDDEN_KEY]),
+    favorites: () => JSON.parse(store[FAVORITE_KEY]),
+    star: (name) => rows().find((li) => li.dataset.tabName === name).querySelector(".favorite-btn"),
+    selected: () => rows().find((li) => li.classList.contains("selected-tab"))?.dataset.tabName,
+    filter: (name) => $(`.quick-filter-btn[data-filter="${name}"]`).click(),
     isOpen: () => $("#sheetTabPopup")?.style.display === "block",
     ctrlS: () => press(document.body, "s", { ctrlKey: true }),
     open: async () => {
@@ -268,6 +274,82 @@ test("only tabs with a colour show a dot, in that colour", async () => {
   assert.strictEqual(dot("A").style.color, "rgb(255, 0, 0)");
   assert.strictEqual(dot("B").textContent, "");
   assert.strictEqual(dot("C").textContent, "");
+});
+
+// ---- Favorites -------------------------------------------------------------------
+
+test("a star pins the tab on top and is remembered, without opening the tab", async () => {
+  const s = await openSheets();
+  await s.open();
+  s.star("C").click();
+
+  assert.deepStrictEqual(s.rowNames(), ["C", "A", "B"]);
+  assert.deepStrictEqual(s.favorites(), ["C"]);
+  assert.deepStrictEqual(s.clicked, []);
+  assert.strictEqual(s.isOpen(), true);
+  assert.strictEqual(s.star("C").textContent, "★");
+  assert.strictEqual(s.star("C").getAttribute("aria-pressed"), "true");
+  // Typing must not land in the spreadsheet.
+  assert.strictEqual(s.document.activeElement, s.$("#searchTabs"));
+  assert.strictEqual(s.selected(), "A");
+
+  s.press(s.$("#searchTabs"), "Escape");
+  await s.open();
+  assert.deepStrictEqual(s.rowNames(), ["C", "A", "B"]);
+
+  s.star("C").click();
+  assert.deepStrictEqual(s.rowNames(), ["A", "B", "C"]);
+  assert.deepStrictEqual(s.favorites(), []);
+});
+
+test("favorites stay on top in every sort order, but search ranks by match first", async () => {
+  const s = await openSheets({ tabs: ["Zeta", "Report x", "Alpha", "Report"], active: "Zeta", favorites: ["Report x", "Alpha"] });
+  await s.open();
+  assert.deepStrictEqual(s.rowNames(), ["Report x", "Alpha", "Zeta", "Report"]);
+
+  s.$("#sortTabs").value = "alphabetical";
+  s.$("#sortTabs").dispatchEvent(new s.Event("change", { bubbles: true }));
+  assert.deepStrictEqual(s.rowNames(), ["Alpha", "Report x", "Report", "Zeta"]);
+
+  s.search("report");
+  assert.deepStrictEqual(s.rowNames(), ["Report", "Report x"]);
+});
+
+test("the list opens at the favorites unless the active tab is one of them", async () => {
+  const away = await openSheets({ active: "B", favorites: ["C"] });
+  await away.open();
+  assert.strictEqual(away.selected(), "C");
+  away.press(away.$("#searchTabs"), "Enter");
+  assert.deepStrictEqual(away.clicked, ["C"]);
+
+  const inside = await openSheets({ active: "C", favorites: ["B", "C"] });
+  await inside.open();
+  assert.strictEqual(inside.selected(), "C");
+});
+
+test("the Favorite filter lists only favorites and explains an empty list", async () => {
+  const s = await openSheets({ hidden: ["B"], favorites: ["B", "Deleted"] });
+  await s.open();
+  s.filter("favorite");
+  assert.deepStrictEqual(s.rowNames(), ["B(h)"]);
+
+  s.star("B").click();
+  assert.match(s.$("#tabNotFound").textContent, /No favorites yet/);
+  s.search("zzz");
+  assert.match(s.$("#tabNotFound").textContent, /No sheet matches/);
+  s.search("");
+  s.filter("all");
+  assert.strictEqual(s.$("#tabNotFound"), null);
+  assert.deepStrictEqual(s.rowNames(), ["A", "B(h)", "C"]);
+});
+
+test("a star set in another window shows up in the open list", async () => {
+  const s = await openSheets();
+  await s.open();
+  s.chrome.storage.local.set({ [FAVORITE_KEY]: '["B"]' });
+  assert.deepStrictEqual(s.rowNames(), ["B", "A", "C"]);
+  assert.strictEqual(s.star("B").textContent, "★");
+  assert.strictEqual(s.selected(), "A");
 });
 
 // ---- Smaller fixes ---------------------------------------------------------------

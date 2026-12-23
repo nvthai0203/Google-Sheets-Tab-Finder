@@ -264,7 +264,7 @@ function isLegacyPageStorageEntry(key, value) {
     switch (key) {
         case keys.HIDDEN_TABS:
         case keys.HISTORY_TABS:
-        case legacy.FAVORITE_TABS:
+        case keys.FAVORITE_TABS:
             return isStringArrayJson(value);
         case legacy.BUTTON_VISIBLE:
             return value === "true" || value === "false";
@@ -307,20 +307,6 @@ function migratePageLocalStorage() {
 
     storageSetItem(CONFIG.PAGE_STORAGE_MIGRATED_KEY, "true");
     return true;
-}
-
-/**
- * Drop leftover favorite keys from older builds (feature removed).
- */
-function purgeRemovedFavoriteKeys() {
-    const legacyKey = CONFIG.LEGACY_STORAGE_KEYS.FAVORITE_TABS;
-    const scopedPrefix = `${CONFIG.STORAGE_PREFIX}:${legacyKey}:`;
-    storageRemoveItem(legacyKey);
-    listStorageKeys().forEach((key) => {
-        if (key.startsWith(scopedPrefix)) {
-            storageRemoveItem(key);
-        }
-    });
 }
 
 /**
@@ -392,7 +378,6 @@ function pruneStaleSpreadsheetData(now = Date.now()) {
 
 function finishHydrate() {
     migratePageLocalStorage();
-    purgeRemovedFavoriteKeys();
     migrateLegacyButtonVisibleKey();
     touchSpreadsheetLastSeen();
     pruneStaleSpreadsheetData();
@@ -522,6 +507,29 @@ function addToHistory(tabName) {
 }
 
 /**
+ * Get favorite tabs from storage
+ * @returns {string[]} Array of favorite tab names
+ */
+function getFavoriteTabs() {
+    return getScopedTabNames(CONFIG.STORAGE_KEYS.FAVORITE_TABS);
+}
+
+/**
+ * Add a tab to the favorites, or remove it if it is one.
+ * @param {string} tabName
+ * @returns {boolean} Whether the tab is a favorite now
+ */
+function toggleFavoriteTab(tabName) {
+    const favorites = getFavoriteTabs();
+    const isFavorite = !favorites.includes(tabName);
+    setScopedTabNames(
+        CONFIG.STORAGE_KEYS.FAVORITE_TABS,
+        isFavorite ? [...favorites, tabName] : favorites.filter((name) => name !== tabName)
+    );
+    return isFavorite;
+}
+
+/**
  * Get button visibility preference
  * @returns {boolean} True if button should be visible
  */
@@ -583,7 +591,6 @@ if (typeof module !== "undefined" && module.exports) {
         isLegacyPageStorageEntry,
         migratePageLocalStorage,
         migrateLegacyButtonVisibleKey,
-        purgeRemovedFavoriteKeys,
         touchSpreadsheetLastSeen,
         pruneStaleSpreadsheetData,
         getHiddenTabs,
@@ -591,6 +598,8 @@ if (typeof module !== "undefined" && module.exports) {
         showTab,
         getHistoryTabs,
         addToHistory,
+        getFavoriteTabs,
+        toggleFavoriteTab,
         isButtonVisible,
         setButtonVisible,
         getThemeMode,
