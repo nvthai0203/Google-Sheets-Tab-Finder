@@ -50,7 +50,8 @@ function passesQuickFilter(li, quickFilter = "all") {
     return (
         quickFilter === "all" ||
         (quickFilter === "visible" && !isHidden) ||
-        (quickFilter === "hidden" && isHidden)
+        (quickFilter === "hidden" && isHidden) ||
+        (quickFilter === "favorite" && li.dataset?.isFavorite === "true")
     );
 }
 

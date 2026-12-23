@@ -92,17 +92,14 @@ function testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty() {
   assert.deepStrictEqual(sheetB.getHistoryTabs(), []);
 }
 
-function testPurgeRemovesLeftoverFavoriteKeys() {
+async function testFavoritesFromBefore350Survive() {
   const shared = createMemoryStorage();
-  shared.setItem("favoriteTabs", JSON.stringify(["Legacy Fav"]));
   shared.setItem("gstf:favoriteTabs:SHEET_A", JSON.stringify(["Scoped Fav"]));
 
   const storage = loadStorageForSheet("/spreadsheets/d/SHEET_A/edit", shared);
-  storage.purgeRemovedFavoriteKeys();
+  await storage.hydrateExtensionStorage();
 
-  assert.strictEqual(shared.getItem("favoriteTabs"), null);
-  assert.strictEqual(shared.getItem("gstf:favoriteTabs:SHEET_A"), null);
-  assert.strictEqual(typeof storage.getFavoriteTabs, "undefined");
+  assert.deepStrictEqual(storage.getFavoriteTabs(), ["Scoped Fav"]);
 }
 
 function testLeftoverLegacyIgnoredWhenAnyScopedExists() {
@@ -145,7 +142,7 @@ function testEmptyHistoryDoesNotRestoreLegacy() {
 test("testSpreadsheetIdParsing", testSpreadsheetIdParsing);
 test("testStorageIsScopedPerSpreadsheet", testStorageIsScopedPerSpreadsheet);
 test("testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty", testLegacyKeysMigrateOnceThenLeaveOtherSheetsEmpty);
-test("testPurgeRemovesLeftoverFavoriteKeys", testPurgeRemovesLeftoverFavoriteKeys);
+test("testFavoritesFromBefore350Survive", testFavoritesFromBefore350Survive);
 test("testLeftoverLegacyIgnoredWhenAnyScopedExists", testLeftoverLegacyIgnoredWhenAnyScopedExists);
 test("testCorruptJsonDoesNotThrow", testCorruptJsonDoesNotThrow);
 test("testHistorySurvivesReloadWithoutClear", testHistorySurvivesReloadWithoutClear);

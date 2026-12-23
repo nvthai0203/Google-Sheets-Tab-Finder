@@ -1,6 +1,6 @@
 # Project Structure
 
-Version: **3.6.3** (see `manifest.json`).
+Version: **3.7.0** (see `manifest.json`).
 
 ## Directory layout
 
@@ -89,9 +89,8 @@ Most tests `require` the source modules with small doubles. `tests/popup-behavio
 - **Boot:** `hydrateExtensionStorage()` loads chrome keys into the cache, then `migratePageLocalStorage()` copies `gstf:*` keys, and known legacy keys whose value has our shape, from page `localStorage`. It runs once per profile (marker `gstf:pageStorageMigrated`); after that page localStorage is never read or written.
 - **Cross-tab sync:** `chrome.storage.onChanged` updates the cache. This tab's own writes are recognised and skipped; changes from other tabs are passed to `onExternalStorageChange` listeners (`main.js` re-applies hidden tabs, theme, font and button visibility).
 - **Pruning:** `gstf:lastSeen:{id}` is stamped on load; all keys of a spreadsheet unseen for `CONFIG.SPREADSHEET_DATA_TTL_DAYS` (180) are deleted.
-- **Scoped keys:** `gstf:{baseKey}:{spreadsheetId}` for `hiddenTabs`, `historyTabs`.
-- **Legacy:** unscoped `hiddenTabs` / `historyTabs` migrate to the first spreadsheet that reads them, then are removed.
-- **Removed data:** leftover `favoriteTabs` / `gstf:favoriteTabs:*` keys are purged on hydrate.
+- **Scoped keys:** `gstf:{baseKey}:{spreadsheetId}` for `hiddenTabs`, `historyTabs`, `favoriteTabs`.
+- **Legacy:** unscoped `hiddenTabs` / `historyTabs` / `favoriteTabs` migrate to the first spreadsheet that reads them, then are removed.
 - **Global prefs:** `floatingButtonVisible` (renamed from `eaglexBtnVisible`), `popupThemeMode`, `popupFontScale`.
 - **Tests:** without `chrome`, the same API writes through to `localStorage`.
 
@@ -103,7 +102,7 @@ Most tests `require` the source modules with small doubles. `tests/popup-behavio
 | `main.js` | `hydrateExtensionStorage`, `addPopupButton`, Ctrl/Cmd+S shortcut, delayed Sheets init, reacting to other tabs' storage changes |
 | `popup-ui.js` | Create/toggle popup, inline HTML, theme/font, version, click-outside close, keyboard/clipboard isolation (`isolatePopupEvents`), All Sheets hook (Shift/Alt + click passes through) |
 | `popup-events.js` | Theme, font, close, search, keyboard nav, quick filters |
-| `popup-content.js` | History, sort, bulk hide/show, tab list rendering, following tab bar changes while open |
+| `popup-content.js` | History, favorites, sort, bulk hide/show, tab list rendering, following tab bar changes while open |
 | `storage.js` | `chrome.storage.local` + cache; scoped tab lists; UI prefs |
 | `helpers.js` | DOM utilities (`setSheetTabHidden` keeps the active tab visible), hidden-tab apply/watch, shortcuts, spreadsheet id |
 | `search.js` | Fuzzy scoring and quick-filter list refresh |

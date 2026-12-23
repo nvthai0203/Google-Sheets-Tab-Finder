@@ -7,7 +7,7 @@
 "use strict";
 
   /* ==== src/content/popup.html ==== */
-const POPUP_HTML = "<div id=\"popupHeader\">\n    <input type=\"text\" id=\"searchTabs\" placeholder=\"Search tabs...\">\n    <button id=\"closePopup\" title=\"Close (ESC)\" aria-label=\"Close popup\">❌</button>\n</div>\n\n<div class=\"popup-main-container\">\n    <ul id=\"tabList\"></ul>\n\n    <div id=\"historySection\">\n        <div class=\"history-scrollable\">\n            <div class=\"stats-container\">\n                <div id=\"tabStats\"></div>\n            </div>\n\n            <div class=\"bulk-actions-container\">\n                <div class=\"bulk-actions-buttons\">\n                    <button id=\"hideAllTabs\">Hide Visible</button>\n\n                    <button id=\"showAllTabs\">Show Hidden</button>\n                </div>\n            </div>\n\n            <div class=\"quick-filter-container\" id=\"quickFilterContainer\">\n                <button class=\"quick-filter-btn active\" data-filter=\"all\">All</button>\n                <button class=\"quick-filter-btn\" data-filter=\"visible\">Visible</button>\n                <button class=\"quick-filter-btn\" data-filter=\"hidden\">Hidden</button>\n            </div>\n\n            <div id=\"undoBar\" class=\"undo-bar\" aria-live=\"polite\">\n                <span id=\"undoMessage\">Action completed</span>\n                <button id=\"undoActionBtn\" type=\"button\">Undo</button>\n            </div>\n\n            <div class=\"recent-searches-header\">\n                <span class=\"recent-searches-icon\">⌚</span>\n                <h3 class=\"recent-searches-title\">Recent Tabs</h3>\n            </div>\n            <div class=\"recent-searches-divider\"></div>\n            <ul id=\"historyList\"></ul>\n        </div>\n\n        <div class=\"history-sticky-footer\">\n            <div class=\"font-container\">\n                <select id=\"fontSizeMode\" aria-label=\"Font size\">\n                    <option value=\"0.9\">Font: Small (90%)</option>\n                    <option value=\"1\" selected>Font: Default (100%)</option>\n                    <option value=\"1.1\">Font: Medium (110%)</option>\n                    <option value=\"1.2\">Font: Large (120%)</option>\n                    <option value=\"1.3\">Font: XL (130%)</option>\n                </select>\n            </div>\n            <div class=\"theme-container\">\n                <select id=\"themeMode\" aria-label=\"Theme mode\">\n                    <option value=\"auto\">Theme: Auto</option>\n                    <option value=\"light\">Theme: Light</option>\n                    <option value=\"dark\">Theme: Dark</option>\n                </select>\n            </div>\n            <div class=\"sort-container\">\n                <select id=\"sortTabs\" aria-label=\"Sort tabs\">\n                    <option value=\"default\">Default Order</option>\n                    <option value=\"alphabetical\">Alphabetical</option>\n                    <option value=\"color\">By Color</option>\n                    <option value=\"recent\">Recently Used</option>\n                </select>\n            </div>\n            <label class=\"toggle-container\">\n                <span class=\"toggle-label-text\">\n                    Show floating button\n                </span>\n                <span class=\"switch\">\n                    <input type=\"checkbox\" id=\"toggleFloatingBtn\" checked>\n                    <span class=\"slider round\"></span>\n                </span>\n            </label>\n            <div id=\"popupVersion\" class=\"popup-version\" hidden></div>\n        </div>\n    </div>\n</div>";
+const POPUP_HTML = "<div id=\"popupHeader\">\n    <input type=\"text\" id=\"searchTabs\" placeholder=\"Search tabs...\">\n    <button id=\"closePopup\" title=\"Close (ESC)\" aria-label=\"Close popup\">❌</button>\n</div>\n\n<div class=\"popup-main-container\">\n    <ul id=\"tabList\"></ul>\n\n    <div id=\"historySection\">\n        <div class=\"history-scrollable\">\n            <div class=\"stats-container\">\n                <div id=\"tabStats\"></div>\n            </div>\n\n            <div class=\"bulk-actions-container\">\n                <div class=\"bulk-actions-buttons\">\n                    <button id=\"hideAllTabs\">Hide Visible</button>\n\n                    <button id=\"showAllTabs\">Show Hidden</button>\n                </div>\n            </div>\n\n            <div class=\"quick-filter-container\" id=\"quickFilterContainer\">\n                <button class=\"quick-filter-btn active\" data-filter=\"all\">All</button>\n                <button class=\"quick-filter-btn\" data-filter=\"visible\">Visible</button>\n                <button class=\"quick-filter-btn\" data-filter=\"hidden\">Hidden</button>\n                <button class=\"quick-filter-btn\" data-filter=\"favorite\">Favorite</button>\n            </div>\n\n            <div id=\"undoBar\" class=\"undo-bar\" aria-live=\"polite\">\n                <span id=\"undoMessage\">Action completed</span>\n                <button id=\"undoActionBtn\" type=\"button\">Undo</button>\n            </div>\n\n            <div class=\"recent-searches-header\">\n                <span class=\"recent-searches-icon\">⌚</span>\n                <h3 class=\"recent-searches-title\">Recent Tabs</h3>\n            </div>\n            <div class=\"recent-searches-divider\"></div>\n            <ul id=\"historyList\"></ul>\n        </div>\n\n        <div class=\"history-sticky-footer\">\n            <div class=\"font-container\">\n                <select id=\"fontSizeMode\" aria-label=\"Font size\">\n                    <option value=\"0.9\">Font: Small (90%)</option>\n                    <option value=\"1\" selected>Font: Default (100%)</option>\n                    <option value=\"1.1\">Font: Medium (110%)</option>\n                    <option value=\"1.2\">Font: Large (120%)</option>\n                    <option value=\"1.3\">Font: XL (130%)</option>\n                </select>\n            </div>\n            <div class=\"theme-container\">\n                <select id=\"themeMode\" aria-label=\"Theme mode\">\n                    <option value=\"auto\">Theme: Auto</option>\n                    <option value=\"light\">Theme: Light</option>\n                    <option value=\"dark\">Theme: Dark</option>\n                </select>\n            </div>\n            <div class=\"sort-container\">\n                <select id=\"sortTabs\" aria-label=\"Sort tabs\">\n                    <option value=\"default\">Default Order</option>\n                    <option value=\"alphabetical\">Alphabetical</option>\n                    <option value=\"color\">By Color</option>\n                    <option value=\"recent\">Recently Used</option>\n                </select>\n            </div>\n            <label class=\"toggle-container\">\n                <span class=\"toggle-label-text\">\n                    Show floating button\n                </span>\n                <span class=\"switch\">\n                    <input type=\"checkbox\" id=\"toggleFloatingBtn\" checked>\n                    <span class=\"slider round\"></span>\n                </span>\n            </label>\n            <div id=\"popupVersion\" class=\"popup-version\" hidden></div>\n        </div>\n    </div>\n</div>";
 
   /* ==== src/utils/constants.js ==== */
 // Constants and Configuration
@@ -16,6 +16,7 @@ const CONFIG = {
     STORAGE_KEYS: {
         HIDDEN_TABS: 'hiddenTabs',
         HISTORY_TABS: 'historyTabs',
+        FAVORITE_TABS: 'favoriteTabs',
         BUTTON_VISIBLE: 'floatingButtonVisible',
         POPUP_THEME_MODE: 'popupThemeMode',
         POPUP_FONT_SCALE: 'popupFontScale',
@@ -25,8 +26,7 @@ const CONFIG = {
 
     // Keys written by older builds. Read once for migration, then removed.
     LEGACY_STORAGE_KEYS: {
-        BUTTON_VISIBLE: 'eaglexBtnVisible',
-        FAVORITE_TABS: 'favoriteTabs'
+        BUTTON_VISIBLE: 'eaglexBtnVisible'
     },
 
     STORAGE_PREFIX: 'gstf',
@@ -658,7 +658,8 @@ function passesQuickFilter(li, quickFilter = "all") {
     return (
         quickFilter === "all" ||
         (quickFilter === "visible" && !isHidden) ||
-        (quickFilter === "hidden" && isHidden)
+        (quickFilter === "hidden" && isHidden) ||
+        (quickFilter === "favorite" && li.dataset?.isFavorite === "true")
     );
 }
 
@@ -979,7 +980,7 @@ function isLegacyPageStorageEntry(key, value) {
     switch (key) {
         case keys.HIDDEN_TABS:
         case keys.HISTORY_TABS:
-        case legacy.FAVORITE_TABS:
+        case keys.FAVORITE_TABS:
             return isStringArrayJson(value);
         case legacy.BUTTON_VISIBLE:
             return value === "true" || value === "false";
@@ -1022,20 +1023,6 @@ function migratePageLocalStorage() {
 
     storageSetItem(CONFIG.PAGE_STORAGE_MIGRATED_KEY, "true");
     return true;
-}
-
-/**
- * Drop leftover favorite keys from older builds (feature removed).
- */
-function purgeRemovedFavoriteKeys() {
-    const legacyKey = CONFIG.LEGACY_STORAGE_KEYS.FAVORITE_TABS;
-    const scopedPrefix = `${CONFIG.STORAGE_PREFIX}:${legacyKey}:`;
-    storageRemoveItem(legacyKey);
-    listStorageKeys().forEach((key) => {
-        if (key.startsWith(scopedPrefix)) {
-            storageRemoveItem(key);
-        }
-    });
 }
 
 /**
@@ -1107,7 +1094,6 @@ function pruneStaleSpreadsheetData(now = Date.now()) {
 
 function finishHydrate() {
     migratePageLocalStorage();
-    purgeRemovedFavoriteKeys();
     migrateLegacyButtonVisibleKey();
     touchSpreadsheetLastSeen();
     pruneStaleSpreadsheetData();
@@ -1237,6 +1223,29 @@ function addToHistory(tabName) {
 }
 
 /**
+ * Get favorite tabs from storage
+ * @returns {string[]} Array of favorite tab names
+ */
+function getFavoriteTabs() {
+    return getScopedTabNames(CONFIG.STORAGE_KEYS.FAVORITE_TABS);
+}
+
+/**
+ * Add a tab to the favorites, or remove it if it is one.
+ * @param {string} tabName
+ * @returns {boolean} Whether the tab is a favorite now
+ */
+function toggleFavoriteTab(tabName) {
+    const favorites = getFavoriteTabs();
+    const isFavorite = !favorites.includes(tabName);
+    setScopedTabNames(
+        CONFIG.STORAGE_KEYS.FAVORITE_TABS,
+        isFavorite ? [...favorites, tabName] : favorites.filter((name) => name !== tabName)
+    );
+    return isFavorite;
+}
+
+/**
  * Get button visibility preference
  * @returns {boolean} True if button should be visible
  */
@@ -1298,7 +1307,6 @@ if (typeof module !== "undefined" && module.exports) {
         isLegacyPageStorageEntry,
         migratePageLocalStorage,
         migrateLegacyButtonVisibleKey,
-        purgeRemovedFavoriteKeys,
         touchSpreadsheetLastSeen,
         pruneStaleSpreadsheetData,
         getHiddenTabs,
@@ -1306,6 +1314,8 @@ if (typeof module !== "undefined" && module.exports) {
         showTab,
         getHistoryTabs,
         addToHistory,
+        getFavoriteTabs,
+        toggleFavoriteTab,
         isButtonVisible,
         setButtonVisible,
         getThemeMode,
@@ -1814,7 +1824,9 @@ function bindPopupSettings(popup) {
  * Row that keyboard focus (selected-tab) starts on.
  * With a search query, the best match (row 0), so Enter opens it.
  * Without one, the real Sheets active tab when it is listed, so the list does
- * not look like it has a second "active" row.
+ * not look like it has a second "active" row. The exception: when favorites are
+ * pinned on top and the active tab is not one, start on the first favorite, or
+ * scrolling down to the active tab would push the favorites out of view.
  * @param {HTMLElement[]} ordered rows in display order
  * @param {string} query
  * @returns {number}
@@ -1822,7 +1834,16 @@ function bindPopupSettings(popup) {
 function getInitialSelectedIndex(ordered, query) {
   if (!isBlankSearchQuery(query)) return 0;
   const activeIndex = ordered.findIndex((li) => li.classList?.contains?.("active-tab-item"));
-  return activeIndex >= 0 ? activeIndex : 0;
+  if (activeIndex < 0) return 0;
+  const isFavorite = (li) => li.dataset?.isFavorite === "true";
+  return isFavorite(ordered[0]) && !isFavorite(ordered[activeIndex]) ? 0 : activeIndex;
+}
+
+/** What to say when no row is listed; empty when the empty list explains itself. */
+function getEmptyListMessage(query, quickFilter) {
+  if (!isBlankSearchQuery(query)) return "🔍 No sheet matches your search";
+  if (quickFilter === "favorite") return "No favorites yet. Point at a tab and click its star.";
+  return "";
 }
 
 /**
@@ -1845,23 +1866,24 @@ function refreshTabListView(popup) {
   const items = [...tabListEl.querySelectorAll("li")].filter((li) => li.id !== "tabNotFound");
   // Sort before scoring: the DOM order is left over from the previous query, so
   // equally good matches would otherwise depend on what was typed before.
-  const sorted = sortTabItems(items, popup.querySelector("#sortTabs")?.value || "default");
+  const sorted = pinFavoriteItems(sortTabItems(items, popup.querySelector("#sortTabs")?.value || "default"));
   const ordered = filterAndSortTabs(q, sorted, { quickFilter: currentQuickFilter }).map((hit) => hit.li);
 
   ordered.forEach((li) => tabListEl.appendChild(li));
 
   let notFound = document.getElementById("tabNotFound");
-  if (ordered.length === 0 && !isBlankSearchQuery(q)) {
+  const emptyMessage = ordered.length === 0 ? getEmptyListMessage(q, currentQuickFilter) : "";
+  if (emptyMessage) {
     if (!notFound) {
       notFound = document.createElement("li");
       notFound.id = "tabNotFound";
-      notFound.textContent = "🔍 No sheet matches your search";
       notFound.style.textAlign = "center";
       notFound.style.padding = "20px";
       notFound.style.color = "#888";
       notFound.style.fontSize = "18px";
       tabListEl.appendChild(notFound);
     }
+    notFound.textContent = emptyMessage;
   } else if (notFound) {
     notFound.remove();
   }
@@ -2185,6 +2207,12 @@ function sortTabItems(items, sortType = "default") {
   }
 }
 
+/** Favorites first; the order inside each group stays as it was. */
+function pinFavoriteItems(items) {
+  const isFavorite = (li) => li.dataset?.isFavorite === "true";
+  return [...items.filter(isFavorite), ...items.filter((li) => !isFavorite(li))];
+}
+
 function bindSortHandler(popup) {
   const sortSelect = popup.querySelector("#sortTabs");
   if (!sortSelect || sortSelect.dataset.bound) return;
@@ -2380,6 +2408,19 @@ function watchTabsForPopup(popup, updateStats) {
 
 /** Re-render the rows, keeping the query, the selected row and the scroll position. */
 function rebuildTabList(popup, updateStats) {
+  refreshKeepingPlace(popup, (tabList) => {
+    tabList.replaceChildren();
+    renderTabList(popup, tabList, popup.querySelector("#searchTabs"), updateStats);
+  });
+  updateStats?.();
+}
+
+/**
+ * Change the rows, then filter and sort them again without moving the selection
+ * or the scroll position.
+ * @param {(tabList: HTMLElement) => void} change
+ */
+function refreshKeepingPlace(popup, change) {
   const tabList = popup.querySelector("#tabList");
   if (!tabList) return;
 
@@ -2387,8 +2428,7 @@ function rebuildTabList(popup, updateStats) {
   const selectedName = getListItemName(rows.find((li) => li.classList.contains("selected-tab")));
   const scrollTop = tabList.scrollTop;
 
-  tabList.replaceChildren();
-  renderTabList(popup, tabList, popup.querySelector("#searchTabs"), updateStats);
+  change(tabList);
   const ordered = refreshTabListView(popup);
 
   const index = ordered.findIndex((li) => getListItemName(li) === selectedName);
@@ -2398,7 +2438,41 @@ function rebuildTabList(popup, updateStats) {
     popupSelectedIndex = index;
   }
   tabList.scrollTop = scrollTop;
-  updateStats?.();
+}
+
+function setRowFavorite(li, isFavorite) {
+  li.dataset.isFavorite = isFavorite ? "true" : "false";
+  const star = li.querySelector(".favorite-btn");
+  if (!star) return;
+  star.textContent = isFavorite ? "★" : "☆";
+  star.title = isFavorite ? "Remove from favorites" : "Add to favorites";
+  star.setAttribute("aria-label", `${star.title}: ${getListItemName(li)}`);
+  star.setAttribute("aria-pressed", String(isFavorite));
+}
+
+/** Make the stars match storage and move favorites to the top. */
+function syncFavoriteRows(popup) {
+  const favorites = new Set(getFavoriteTabs());
+  refreshKeepingPlace(popup, (tabList) => {
+    tabList.querySelectorAll(".tab-item").forEach((li) => {
+      setRowFavorite(li, favorites.has(getListItemName(li)));
+    });
+  });
+}
+
+function createFavoriteButton(popup, tabText) {
+  const star = document.createElement("button");
+  star.type = "button";
+  star.className = "favorite-btn";
+  star.addEventListener("click", (event) => {
+    // The row's own click would open the tab.
+    event.stopPropagation();
+    toggleFavoriteTab(tabText);
+    syncFavoriteRows(popup);
+    // Moving the row drops focus to the page, where typing would edit cells.
+    popup.querySelector("#searchTabs")?.focus();
+  });
+  return star;
 }
 
 /**
@@ -2420,7 +2494,8 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     isActive = false,
     color = "",
     missingFromBar = false,
-    isDuplicate = false
+    isDuplicate = false,
+    isFavorite = false
   } = options;
 
   const li = document.createElement("li");
@@ -2454,7 +2529,12 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   li.dataset.tabName = tabText;
   li.dataset.tabIndex = String(index);
   li.dataset.tabColor = color;
-  if (missingFromBar) li.dataset.missingFromBar = "true";
+  if (missingFromBar) {
+    li.dataset.missingFromBar = "true";
+  } else {
+    li.appendChild(createFavoriteButton(popup, tabText));
+    setRowFavorite(li, isFavorite);
+  }
 
   li.addEventListener("click", () => {
     const elTab = resolveRowTab(tab, tabText);
@@ -2487,6 +2567,7 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
   const hiddenSet = new Set(hiddenTabs);
   applyHiddenTabsFromStorage();
 
+  const favorites = new Set(getFavoriteTabs());
   const renderedNames = new Set();
   const sheetTabs = getSheetTabs();
   // One pass over the names instead of re-scanning the tab bar per row.
@@ -2510,6 +2591,7 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       isHidden: hiddenSet.has(tabText) || isExtensionHiddenTabElement(tab),
       isActive: tab.classList.contains(CONFIG.CLASSES.ACTIVE_TAB),
       isDuplicate: duplicateNames.has(tabText),
+      isFavorite: favorites.has(tabText),
       color
     });
   });
@@ -2574,6 +2656,8 @@ if (typeof module !== "undefined" && module.exports) {
     parseTabColor,
     compareTabColors,
     sortTabItems,
+    pinFavoriteItems,
+    syncFavoriteRows,
     bindSortHandler,
     ensureBulkActions,
     resolveRowTab,
@@ -2661,6 +2745,9 @@ function onStorageChangedInOtherTab(keys) {
 
   const popup = typeof getSheetTabPopup === "function" ? getSheetTabPopup() : null;
   if (popup && popup.dataset?.ready === "true") {
+    if (keys.includes(scopedStorageKey(CONFIG.STORAGE_KEYS.FAVORITE_TABS)) && isPopupOpen(popup)) {
+      syncFavoriteRows(popup);
+    }
     if (keys.includes(CONFIG.STORAGE_KEYS.POPUP_THEME_MODE)) applyPopupTheme(popup);
     if (keys.includes(CONFIG.STORAGE_KEYS.POPUP_FONT_SCALE)) applyPopupFontScale(popup);
     if (keys.includes(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE)) bindFloatingButtonToggle(popup);

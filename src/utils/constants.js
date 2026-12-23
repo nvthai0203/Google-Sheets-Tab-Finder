@@ -4,6 +4,7 @@ const CONFIG = {
     STORAGE_KEYS: {
         HIDDEN_TABS: 'hiddenTabs',
         HISTORY_TABS: 'historyTabs',
+        FAVORITE_TABS: 'favoriteTabs',
         BUTTON_VISIBLE: 'floatingButtonVisible',
         POPUP_THEME_MODE: 'popupThemeMode',
         POPUP_FONT_SCALE: 'popupFontScale',
@@ -13,8 +14,7 @@ const CONFIG = {
 
     // Keys written by older builds. Read once for migration, then removed.
     LEGACY_STORAGE_KEYS: {
-        BUTTON_VISIBLE: 'eaglexBtnVisible',
-        FAVORITE_TABS: 'favoriteTabs'
+        BUTTON_VISIBLE: 'eaglexBtnVisible'
     },
 
     STORAGE_PREFIX: 'gstf',

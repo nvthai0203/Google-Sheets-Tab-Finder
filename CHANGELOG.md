@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-23
+
+### Added
+- Favorites are back (removed in 3.5.0). Point at a tab in the list and click its star. Favorites are pinned at the top of the list, and the Favorite filter shows only them. They are saved per spreadsheet and stay in sync across browser tabs.
+
+### Changed
+- When favorites are pinned and the active sheet is not one of them, the list opens at the first favorite, so Enter goes there.
+- Favorites saved before 3.5.0 are no longer deleted. If you already used 3.5.0 to 3.6.3, they are gone and need to be marked again.
+
 ## [3.6.3] - 2026-12-23
 
 ### Changed

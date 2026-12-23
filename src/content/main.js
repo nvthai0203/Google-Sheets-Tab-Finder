@@ -72,6 +72,9 @@ function onStorageChangedInOtherTab(keys) {
 
   const popup = typeof getSheetTabPopup === "function" ? getSheetTabPopup() : null;
   if (popup && popup.dataset?.ready === "true") {
+    if (keys.includes(scopedStorageKey(CONFIG.STORAGE_KEYS.FAVORITE_TABS)) && isPopupOpen(popup)) {
+      syncFavoriteRows(popup);
+    }
     if (keys.includes(CONFIG.STORAGE_KEYS.POPUP_THEME_MODE)) applyPopupTheme(popup);
     if (keys.includes(CONFIG.STORAGE_KEYS.POPUP_FONT_SCALE)) applyPopupFontScale(popup);
     if (keys.includes(CONFIG.STORAGE_KEYS.BUTTON_VISIBLE)) bindFloatingButtonToggle(popup);

@@ -850,7 +850,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px;
+    padding: 8px 40px 8px 10px;
     border-bottom: 1px solid #f1f5f9;
     border-radius: 8px;
     margin-bottom: 1px;
@@ -870,6 +870,49 @@
     font-size: 16px;
     line-height: 1;
     flex-shrink: 0;
+}
+
+/* Shown on favorites, and on the row being pointed at or selected. "visibility"
+   also keeps the other stars out of the Tab order. */
+#sheetTabPopup .favorite-btn {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
+    visibility: hidden;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ui-text-muted);
+    font-size: 17px;
+    line-height: 26px;
+    text-align: center;
+    cursor: pointer;
+}
+
+#sheetTabPopup .tab-item:hover .favorite-btn,
+#sheetTabPopup .selected-tab .favorite-btn,
+#sheetTabPopup .favorite-btn:focus-visible,
+#sheetTabPopup .tab-item[data-is-favorite="true"] .favorite-btn {
+    visibility: visible;
+}
+
+#sheetTabPopup .favorite-btn:hover {
+    background: var(--ui-primary-soft);
+}
+
+#sheetTabPopup .tab-item[data-is-favorite="true"] .favorite-btn {
+    color: #f59e0b;
+}
+
+/* No pointer to hover with: always show the stars. */
+@media (hover: none) {
+    #sheetTabPopup .favorite-btn {
+        visibility: visible;
+    }
 }
 
 #sheetTabPopup .tab-name {
