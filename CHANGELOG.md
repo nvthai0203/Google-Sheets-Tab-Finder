@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Tabs without a colour no longer show a grey hollow dot. Only coloured tabs have a dot, and tab names stay aligned.
+
 ## [3.6.2] - 2026-12-22
 
 ### Fixed

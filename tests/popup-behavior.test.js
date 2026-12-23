@@ -249,6 +249,27 @@ test("the list stops following the tab bar once the popup is closed", async () =
   assert.strictEqual(s.isOpen(), false);
 });
 
+// ---- Colour dots ---------------------------------------------------------------
+
+test("only tabs with a colour show a dot, in that colour", async () => {
+  const s = await openSheets();
+  const paint = (name, background) => {
+    const indicator = s.document.createElement("div");
+    indicator.className = "docs-sheet-tab-color";
+    indicator.style.backgroundColor = background;
+    s.tabNamed(name).appendChild(indicator);
+  };
+  paint("A", "rgb(255, 0, 0)");
+  paint("B", "rgba(0, 0, 0, 0)"); // what Sheets uses for "no colour"
+  await s.open();
+
+  const dot = (name) => s.row(name).querySelector(".tab-color-dot");
+  assert.strictEqual(dot("A").textContent, "●");
+  assert.strictEqual(dot("A").style.color, "rgb(255, 0, 0)");
+  assert.strictEqual(dot("B").textContent, "");
+  assert.strictEqual(dot("C").textContent, "");
+});
+
 // ---- Smaller fixes ---------------------------------------------------------------
 
 test("clicking a hidden name that has no tab removes it for good", async () => {
