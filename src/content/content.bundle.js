@@ -2437,13 +2437,10 @@ function appendTabListItem(popup, tabList, updateStats, options) {
 
   const colorDot = document.createElement("span");
   colorDot.className = "tab-color-dot";
-  colorDot.textContent = "●";
-  // Tabs without a colour get a hollow dot instead of a misleading black one.
+  // Tabs without a colour get no dot; the empty span keeps the names aligned.
   if (parseTabColor(color)) {
+    colorDot.textContent = "●";
     colorDot.style.color = color;
-  } else {
-    colorDot.textContent = "○";
-    colorDot.style.color = "var(--ui-text-muted)";
   }
 
   const nameEl = document.createElement("strong");
