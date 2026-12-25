@@ -12,6 +12,9 @@
 // throws "Extension context invalidated". Storage calls catch that, switch to
 // memory-only mode (the page keeps working, changes are not saved) and tell
 // onExtensionContextLost listeners so the popup can ask for a reload.
+//
+// If reading the saved data fails, the cache is empty but storage is not. Saving
+// from that cache would replace real data, so nothing is written until a reload.
 
 const extensionStorageCache = new Map();
 const extensionStorageListeners = new Set();
@@ -20,6 +23,9 @@ const pendingOwnWrites = new Map();
 const REMOVED = Symbol("removed");
 let storageChangeListenerAttached = false;
 let extensionContextLost = false;
+let storageReadFailed = false;
+let storageLoading = false;
+let storageLoaded = Promise.resolve();
 const contextLostListeners = new Set();
 
 function isChromeStorageAvailable() {
@@ -60,6 +66,21 @@ function logStorageError(action, key) {
 
 function isExtensionContextLost() {
     return extensionContextLost;
+}
+
+/** Whether saved data could not be read, so changes are kept in memory only. */
+function isStorageReadFailed() {
+    return storageReadFailed;
+}
+
+/** Whether saved data is still being read: an empty list may not be empty. */
+function isStorageLoading() {
+    return storageLoading;
+}
+
+/** Run a callback once the read started by hydrateExtensionStorage is over. */
+function onStorageLoaded(callback) {
+    return storageLoaded.then(callback);
 }
 
 /**
@@ -136,7 +157,7 @@ function storageSetItem(key, value) {
         // event, which is how this tab recognises (and ignores) its own writes.
         if (extensionStorageCache.get(key) === str) return;
         extensionStorageCache.set(key, str);
-        const sent = callChrome("write", key, () => {
+        const sent = !storageReadFailed && callChrome("write", key, () => {
             chrome.storage.local.set({ [key]: str }, () => logStorageError("write", key));
         });
         // onChanged fires asynchronously, so recording after the call is safe.
@@ -154,7 +175,7 @@ function storageRemoveItem(key) {
     if (isChromeStorageAvailable()) {
         if (!extensionStorageCache.has(key)) return;
         extensionStorageCache.delete(key);
-        const sent = callChrome("remove", key, () => {
+        const sent = !storageReadFailed && callChrome("remove", key, () => {
             chrome.storage.local.remove(key, () => logStorageError("remove", key));
         });
         if (sent) rememberOwnWrite(key, REMOVED);
@@ -390,11 +411,22 @@ function hydrateExtensionStorage() {
     }
 
     attachChromeStorageChangeListener();
-    return new Promise((resolve) => {
+    storageLoading = true;
+    storageLoaded = new Promise((resolve) => {
+        const finish = () => {
+            storageLoading = false;
+            resolve();
+        };
         const asked = callChrome("read", "*", () => {
             chrome.storage.local.get(null, (items) => {
-                logStorageError("read", "*");
-                Object.entries(items || {}).forEach(([key, value]) => {
+                if (chrome.runtime?.lastError || !items) {
+                    logStorageError("read", "*");
+                    // No migration or pruning either: both decide by what is stored.
+                    storageReadFailed = true;
+                    finish();
+                    return;
+                }
+                Object.entries(items).forEach(([key, value]) => {
                     const cached = toCachedValue(value);
                     // Do not clobber a value this tab already wrote before hydrate.
                     if (cached !== undefined && !extensionStorageCache.has(key)) {
@@ -402,12 +434,16 @@ function hydrateExtensionStorage() {
                     }
                 });
                 finishHydrate();
-                resolve();
+                finish();
             });
         });
         // Context already gone: run with defaults rather than never booting.
-        if (!asked) resolve();
+        if (!asked) {
+            storageReadFailed = true;
+            finish();
+        }
     });
+    return storageLoaded;
 }
 
 function scopedStorageKey(baseKey, spreadsheetId = getSpreadsheetId()) {
@@ -587,6 +623,9 @@ if (typeof module !== "undefined" && module.exports) {
         handleChromeStorageChanged,
         onExternalStorageChange,
         isExtensionContextLost,
+        isStorageReadFailed,
+        isStorageLoading,
+        onStorageLoaded,
         onExtensionContextLost,
         isLegacyPageStorageEntry,
         migratePageLocalStorage,

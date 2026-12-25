@@ -3,6 +3,7 @@
 let popupSelectedIndex = 0;
 let allSheetsObserver = null;
 let allSheetsBindScheduled = null;
+let openWhenStorageLoads = false;
 
 function applyPopupTheme(popup, mode = getThemeMode()) {
   if (!popup) return;
@@ -59,9 +60,6 @@ function hidePopup(popup) {
     clearTimeout(popup._openTimer);
     popup._openTimer = null;
     if (typeof stopWatchingTabsForPopup === "function") stopWatchingTabsForPopup(popup);
-  }
-  if (typeof stopApplyingHiddenTabs === "function") {
-    stopApplyingHiddenTabs();
   }
 }
 
@@ -139,7 +137,29 @@ function loadPopupHtml(popup) {
     });
 }
 
+/**
+ * While saved data is still being read, remember the press and open the popup
+ * once it is there. Opened earlier, the popup would show empty lists, and a star
+ * or a tab switch would save over the favorites and history. A second press
+ * cancels, as it would close an open popup.
+ * @returns {boolean} true if the press was handled here
+ */
+function deferToggleUntilStorageLoads() {
+  if (typeof isStorageLoading !== "function" || !isStorageLoading()) return false;
+  openWhenStorageLoads = !openWhenStorageLoads;
+  if (openWhenStorageLoads) {
+    onStorageLoaded(() => {
+      if (!openWhenStorageLoads) return;
+      openWhenStorageLoads = false;
+      toggleSheetTabsPopup();
+    });
+  }
+  return true;
+}
+
 function toggleSheetTabsPopup() {
+  if (deferToggleUntilStorageLoads()) return false;
+
   let popup = getSheetTabPopup();
 
   if (!popup) {
@@ -200,8 +220,7 @@ function closePopupOnOutsidePress(popup, event) {
 }
 
 const ALL_SHEETS_FOCUS_HOLD_MS = 500;
-// Chrome delivers the click a few milliseconds after pointerdown, after setTimeout(0).
-// A zero-delay flag lets that click toggle the popup shut. Ignore the rest of the gesture.
+// A second press this soon is a double click and does not close the popup again.
 const ALL_SHEETS_CLICK_SUPPRESS_MS = 500;
 let searchFocusHoldCleanup = function stopSearchFocusHold() {};
 
@@ -306,8 +325,11 @@ function holdSearchInputFocus(popup, durationMs = ALL_SHEETS_FOCUS_HOLD_MS) {
 function bindAllSheetsButton(btn) {
   if (!btn || btn.dataset.popupBound === "true") return false;
 
-  // pointerdown is followed by mousedown, then a click on a later turn.
+  // One press arrives as pointerdown, mousedown and, on release, click. Only the
+  // first of them toggles. The click can come any time later (a long press, or a
+  // page busy drawing the list), so the press is remembered, not timed.
   let openedAt = 0;
+  let press = null; // type of the last press event whose click is still to come
 
   const onChromeEvent = (event) => {
     if (!event || (event.button != null && event.button !== 0)) return;
@@ -321,17 +343,20 @@ function bindAllSheetsButton(btn) {
     const sameGesture = Date.now() - openedAt < ALL_SHEETS_CLICK_SUPPRESS_MS;
     const isPrimaryPress = event.type === "pointerdown" || event.type === "mousedown";
     if (isPrimaryPress) {
-      if (sameGesture) return;
+      const continuesPress = event.type === "mousedown" && press === "pointerdown";
+      press = event.type;
+      if (continuesPress || sameGesture) return;
       openedAt = Date.now();
       if (toggleSheetTabsPopup()) holdSearchInputFocus(getSheetTabPopup());
       return;
     }
 
     // Enter/Space synthesizes a click with detail 0 and no preceding press.
-    const mouseClick = event.type === "click" && (event.detail || 0) > 0;
-    if (event.type === "click" && !(mouseClick && sameGesture) && toggleSheetTabsPopup()) {
-      holdSearchInputFocus(getSheetTabPopup());
-    }
+    if (event.type !== "click") return;
+    const mouseClick = (event.detail || 0) > 0;
+    const endsPress = mouseClick && (press !== null || sameGesture);
+    press = null;
+    if (!endsPress && toggleSheetTabsPopup()) holdSearchInputFocus(getSheetTabPopup());
   };
 
   ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((type) => {
@@ -366,14 +391,16 @@ function bindAllSheetsButtonsNow() {
 }
 
 /**
- * Run bindAllSheetsButtonsNow at most once per frame, however many mutation
- * batches Sheets produces in between.
+ * After Sheets changes the page, hook a new All Sheets button and hide tabs in a
+ * new tab bar. Runs at most once per frame, however many mutation batches Sheets
+ * produces in between.
  */
 function scheduleAllSheetsBind() {
   if (allSheetsBindScheduled != null) return false;
   const run = () => {
     allSheetsBindScheduled = null;
     bindAllSheetsButtonsNow();
+    if (typeof ensureHiddenTabsWatched === "function") ensureHiddenTabsWatched();
   };
   allSheetsBindScheduled = typeof requestAnimationFrame === "function"
     ? { type: "raf", id: requestAnimationFrame(run) }

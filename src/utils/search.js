@@ -80,7 +80,9 @@ function filterAndSortTabs(query, items, options = {}) {
         if (li.dataset) li.dataset.searchScore = String(score);
 
         const isHit = (blank || score > 0) && passesQuickFilter(li, quickFilter);
-        if (li.style) li.style.display = isHit ? "block" : "none";
+        // "" and not "block": an inline value would override the flex layout in
+        // popup.css, and long names would run under the star instead of ending in "…".
+        if (li.style) li.style.display = isHit ? "" : "none";
         li.classList?.remove?.("selected-tab");
 
         if (isHit) {

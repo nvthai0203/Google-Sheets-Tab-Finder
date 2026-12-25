@@ -253,6 +253,7 @@ function activateSheetTab(tab, tabName, popup) {
 let hiddenTabsApplyTimer = null;
 let hiddenTabsApplyAttempts = 0;
 let hiddenTabsObserver = null;
+let watchedTabsContainer = null;
 let lastActiveSheetTab = null;
 
 function stopApplyingHiddenTabs() {
@@ -268,6 +269,7 @@ function stopWatchingSheetTabsForHiddenState() {
         hiddenTabsObserver.disconnect();
         hiddenTabsObserver = null;
     }
+    watchedTabsContainer = null;
 }
 
 function getHiddenTabsApplyState() {
@@ -279,14 +281,18 @@ function getHiddenTabsApplyState() {
 }
 
 /**
- * If hiddenSet covers every named sheet tab, show one again and drop it from storage.
+ * If hiddenSet covers every named sheet tab, show one again and drop it from the set.
  * With zero visible tabs the bottom bar looks gone and the user cannot get back
  * without clearing extension storage.
  * Keeps the active tab when Sheets marks one, otherwise the first named tab.
+ * By default it is dropped from storage too. Pass persist: false when no user
+ * action caused the call: Sheets may have drawn only part of the bar, and a tab
+ * that merely came first must not lose its hidden state for good.
  * @param {Set<string>} hiddenSet
+ * @param {{ persist?: boolean }} [options]
  * @returns {string|null} Name of the tab kept visible, or null if nothing changed
  */
-function keepOneSheetTabVisible(hiddenSet) {
+function keepOneSheetTabVisible(hiddenSet, { persist = true } = {}) {
     const named = getSheetTabs().filter((tab) => getSheetTabName(tab));
     if (named.length === 0) return null;
     if (named.some((tab) => !hiddenSet.has(getSheetTabName(tab)))) return null;
@@ -295,7 +301,7 @@ function keepOneSheetTabVisible(hiddenSet) {
     const name = getSheetTabName(keep);
     keep.style.display = "";
     hiddenSet.delete(name);
-    if (typeof showTab === "function") showTab(name);
+    if (persist && typeof showTab === "function") showTab(name);
     return name;
 }
 
@@ -305,14 +311,15 @@ function keepOneSheetTabVisible(hiddenSet) {
  * chrome.storage hydrate) must not wipe display:none the user already applied.
  * Explicit show paths (Show Hidden, activate) clear display themselves.
  * The one exception is the active tab, see setSheetTabHidden.
+ * @param {{ persist?: boolean }} [options] see keepOneSheetTabVisible
  */
-function applyHiddenTabsNow() {
+function applyHiddenTabsNow({ persist = true } = {}) {
     const tabs = getSheetTabs();
     if (tabs.length === 0) return false;
 
     const hiddenTabs = typeof getHiddenTabs === "function" ? getHiddenTabs() : [];
     const hiddenSet = new Set(hiddenTabs);
-    keepOneSheetTabVisible(hiddenSet);
+    keepOneSheetTabVisible(hiddenSet, { persist });
     tabs.forEach((tab) => {
         const name = getSheetTabName(tab);
         if (name && hiddenSet.has(name)) setSheetTabHidden(tab, true);
@@ -324,7 +331,7 @@ function applyHiddenTabsNow() {
  * Make every sheet tab's display match the hidden set: hide names in it, show
  * the rest. Unlike applyHiddenTabsNow this also un-hides, so use it only when
  * the set is known to be complete (e.g. another tab changed storage).
- * Keeps at least one tab visible.
+ * Keeps at least one tab visible, without changing storage.
  * @param {Set<string>} hiddenSet
  */
 function syncSheetTabsToHiddenSet(hiddenSet) {
@@ -333,7 +340,7 @@ function syncSheetTabsToHiddenSet(hiddenSet) {
         if (!name) return;
         setSheetTabHidden(tab, hiddenSet.has(name));
     });
-    keepOneSheetTabVisible(hiddenSet);
+    keepOneSheetTabVisible(hiddenSet, { persist: false });
 }
 
 /**
@@ -359,7 +366,7 @@ function startWatchingSheetTabsForHiddenState() {
         const active = getSheetTabs().find(isActiveSheetTab) || null;
         if (onlyClasses && active === lastActiveSheetTab) return;
         lastActiveSheetTab = active;
-        applyHiddenTabsNow();
+        applyHiddenTabsNow({ persist: false });
     });
     hiddenTabsObserver.observe(container, {
         childList: true,
@@ -367,13 +374,27 @@ function startWatchingSheetTabsForHiddenState() {
         attributes: true,
         attributeFilter: ["class"]
     });
+    watchedTabsContainer = container;
+    return true;
+}
+
+/**
+ * Hide tabs again when the tab bar is not the one being watched: Sheets replaced
+ * it, or drew it after applyHiddenTabsFromStorage gave up waiting. Cheap enough
+ * to call on every page change.
+ * @returns {boolean} whether the hidden state was applied to a new tab bar
+ */
+function ensureHiddenTabsWatched() {
+    const container = getTabsContainer();
+    if (!container || container === watchedTabsContainer) return false;
+    applyHiddenTabsFromStorage();
     return true;
 }
 
 function applyHiddenTabsFromStorage() {
     stopApplyingHiddenTabs();
 
-    if (applyHiddenTabsNow()) {
+    if (applyHiddenTabsNow({ persist: false })) {
         startWatchingSheetTabsForHiddenState();
         return;
     }
@@ -381,7 +402,7 @@ function applyHiddenTabsFromStorage() {
     hiddenTabsApplyTimer = setInterval(() => {
         hiddenTabsApplyAttempts += 1;
         const maxAttempts = CONFIG.MAX_HIDDEN_APPLY_ATTEMPTS || 40;
-        if (applyHiddenTabsNow() || hiddenTabsApplyAttempts >= maxAttempts) {
+        if (applyHiddenTabsNow({ persist: false }) || hiddenTabsApplyAttempts >= maxAttempts) {
             stopApplyingHiddenTabs();
             if (getSheetTabs().length > 0) {
                 startWatchingSheetTabsForHiddenState();
@@ -485,6 +506,7 @@ if (typeof module !== "undefined" && module.exports) {
         syncSheetTabsToHiddenSet,
         showAllExtensionHiddenSheetTabs,
         startWatchingSheetTabsForHiddenState,
+        ensureHiddenTabsWatched,
         applyHiddenTabsFromStorage,
         isAllSheetsButton,
         isOpenPopupKey,

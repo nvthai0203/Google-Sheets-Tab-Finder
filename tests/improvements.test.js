@@ -503,6 +503,7 @@ test("All Sheets rebinding runs at most once per frame", () => {
   global.cancelAnimationFrame = () => {};
   let scans = 0;
   global.document = {
+    querySelector: () => null,
     querySelectorAll: () => {
       scans += 1;
       return [];

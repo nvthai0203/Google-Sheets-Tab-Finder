@@ -57,7 +57,9 @@ function testCommittedBundleIsUpToDate() {
 
 function testPopupHtmlIsInlined() {
   const text = fs.readFileSync(BUNDLE, "utf8");
-  const html = fs.readFileSync(path.join(ROOT, "src/content/popup.html"), "utf8").trimEnd();
+  const html = fs.readFileSync(path.join(ROOT, "src/content/popup.html"), "utf8")
+    .replace(/\r\n/g, "\n") // The build does the same; a Windows checkout may have CRLF.
+    .trimEnd();
   assert.ok(text.includes(`const POPUP_HTML = ${JSON.stringify(html)};`), "popup.html should be inlined");
   assert.ok(!/\bfetch\(/.test(text), "the bundle should not fetch popup.html");
 }
