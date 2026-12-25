@@ -318,12 +318,20 @@ test("duplicate names are found in a single pass", () => {
 
 test("syncSheetTabsToHiddenSet hides and un-hides, keeping one tab", () => {
   const { helpers } = loadStorage();
-  const tab = (name, display = "") => ({
-    style: { display },
+  const tab = (name, hidden = null) => ({
+    style: { display: "" },
     classList: { contains: () => false },
     querySelector: () => ({ textContent: name }),
+    getAttribute: () => hidden,
+    setAttribute: (_name, value) => {
+      hidden = value;
+    },
+    removeAttribute: () => {
+      hidden = null;
+    },
   });
-  const a = tab("A", "none");
+  const isHiddenTab = (el) => el.getAttribute("data-gstf-hidden") === "true";
+  const a = tab("A", "true");
   const b = tab("B");
   global.document = {
     querySelectorAll: () => [a, b],
@@ -331,11 +339,11 @@ test("syncSheetTabsToHiddenSet hides and un-hides, keeping one tab", () => {
   };
 
   helpers.syncSheetTabsToHiddenSet(new Set(["B"]));
-  assert.strictEqual(a.style.display, "");
-  assert.strictEqual(b.style.display, "none");
+  assert.strictEqual(isHiddenTab(a), false);
+  assert.strictEqual(isHiddenTab(b), true);
 
   helpers.syncSheetTabsToHiddenSet(new Set(["A", "B"]));
-  assert.strictEqual(a.style.display, "", "at least one tab stays visible");
+  assert.strictEqual(isHiddenTab(a), false, "at least one tab stays visible");
 });
 
 test("shortcut label prefers userAgentData.platform", () => {

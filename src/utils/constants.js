@@ -40,6 +40,10 @@ const CONFIG = {
     MAX_HIDDEN_APPLY_ATTEMPTS: 40,
     UNDO_TIMEOUT_MS: 5000,
 
+    // Width Sheets leaves free to the right of the tab strip (scroll arrows and
+    // status area), measured on the real page.
+    TAB_STRIP_RESERVED_PX: 215,
+
     // Selectors
     SELECTORS: {
         SHEET_TAB: '.docs-sheet-tab',
@@ -47,8 +51,13 @@ const CONFIG = {
         TAB_COLOR: '.docs-sheet-tab-color',
         ACTIVE_TAB: '.docs-sheet-active-tab',
         SHEET_BUTTON_BAR: '.docs-sheet-button-bar',
+        TAB_STRIP_CELL: '.docs-sheet-outer-container',
         SHEET_MENU_BUTTON: '.docs-sheet-menu-button'
     },
+
+    // Set to "true" on the sheet tabs this extension hides; styled by
+    // src/styles/sheet-tabs.css.
+    HIDDEN_TAB_ATTRIBUTE: 'data-gstf-hidden',
 
     // Class names Sheets puts on its own elements.
     CLASSES: {

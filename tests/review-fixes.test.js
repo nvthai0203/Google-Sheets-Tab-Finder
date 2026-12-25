@@ -99,6 +99,9 @@ function fakeLi({ name, hidden = false, index = 0, color = "black" }) {
   };
 }
 
+const HIDDEN_ATTRIBUTE = "data-gstf-hidden";
+const isHiddenTab = (tab) => tab.getAttribute(HIDDEN_ATTRIBUTE) === "true";
+
 function fakeTab(name, extras = {}) {
   const nameEl = { textContent: name };
   return {
@@ -110,6 +113,12 @@ function fakeTab(name, extras = {}) {
     },
     getAttribute(attr) {
       return extras[attr] ?? null;
+    },
+    setAttribute(attr, value) {
+      extras[attr] = String(value);
+    },
+    removeAttribute(attr) {
+      delete extras[attr];
     },
     dispatchEvent() {
       return true;
@@ -302,24 +311,24 @@ function testHiddenApplyDoesNotTouchMenuAndRereadsStorage() {
   try {
     storage.setHiddenTabs(["Payroll"]);
     helpers.applyHiddenTabsFromStorage();
-    assert.strictEqual(payroll.style.display, "none");
-    assert.strictEqual(sales.style.display, "");
+    assert.strictEqual(isHiddenTab(payroll), true);
+    assert.strictEqual(isHiddenTab(sales), false);
     assert.strictEqual(menu.style.display, "");
     assert.strictEqual(helpers.getHiddenTabsApplyState().timerActive, false);
     assert.strictEqual(helpers.getHiddenTabsApplyState().watching, true);
     assert.strictEqual(tabBar.observeCalls, 1);
 
     // Sheets recreates the tab bar → observer re-applies hide from storage.
-    payroll.style.display = "";
+    payroll.removeAttribute(HIDDEN_ATTRIBUTE);
     observers[0].cb();
-    assert.strictEqual(payroll.style.display, "none");
+    assert.strictEqual(isHiddenTab(payroll), true);
 
     storage.showTab("Payroll");
-    // applyHiddenTabsNow is hide-only; explicit show clears display.
+    // applyHiddenTabsNow is hide-only; explicit show unmarks the tab.
     helpers.showAllExtensionHiddenSheetTabs();
     helpers.applyHiddenTabsNow();
-    assert.strictEqual(payroll.style.display, "");
-    assert.strictEqual(sales.style.display, "");
+    assert.strictEqual(isHiddenTab(payroll), false);
+    assert.strictEqual(isHiddenTab(sales), false);
     assert.strictEqual(menu.style.display, "");
   } finally {
     helpers.stopApplyingHiddenTabs();
@@ -332,8 +341,8 @@ function testHiddenApplyDoesNotTouchMenuAndRereadsStorage() {
 
 function testShowAllClearsDisplayAndStatsCountStorageOnly() {
   const { helpers, storage } = loadCore();
-  const alpha = fakeTab("Alpha", { display: "none" });
-  const beta = fakeTab("Beta", { display: "none" });
+  const alpha = fakeTab("Alpha", { [HIDDEN_ATTRIBUTE]: "true" });
+  const beta = fakeTab("Beta", { [HIDDEN_ATTRIBUTE]: "true" });
 
   global.document = {
     querySelectorAll(sel) {
@@ -348,24 +357,24 @@ function testShowAllClearsDisplayAndStatsCountStorageOnly() {
   storage.setHiddenTabs(["Alpha", "Beta"]);
   helpers.applyHiddenTabsNow();
   // The bar must keep one tab. With no active sheet, the first name stays visible.
-  assert.strictEqual(alpha.style.display, "");
-  assert.strictEqual(beta.style.display, "none");
+  assert.strictEqual(isHiddenTab(alpha), false);
+  assert.strictEqual(isHiddenTab(beta), true);
   assert.deepStrictEqual(storage.getHiddenTabs(), ["Beta"]);
 
-  alpha.style.display = "none";
-  beta.style.display = "none";
+  alpha.setAttribute(HIDDEN_ATTRIBUTE, "true");
+  beta.setAttribute(HIDDEN_ATTRIBUTE, "true");
   storage.setHiddenTabs([]);
-  // Hide-only apply must not wipe leftover display:none when storage is empty.
+  // Hide-only apply must not show tabs still marked hidden when storage is empty.
   helpers.applyHiddenTabsNow();
-  assert.strictEqual(alpha.style.display, "none");
+  assert.strictEqual(isHiddenTab(alpha), true);
   assert.strictEqual(helpers.getActualHiddenCount(), 2);
   helpers.reconcileHiddenTabsWithDom();
   assert.deepStrictEqual(storage.getHiddenTabs().sort(), ["Alpha", "Beta"]);
 
   storage.setHiddenTabs([]);
   helpers.showAllExtensionHiddenSheetTabs();
-  assert.strictEqual(alpha.style.display, "");
-  assert.strictEqual(beta.style.display, "");
+  assert.strictEqual(isHiddenTab(alpha), false);
+  assert.strictEqual(isHiddenTab(beta), false);
   assert.strictEqual(helpers.getActualHiddenCount(), 0);
 }
 
@@ -466,7 +475,7 @@ function testHiddenApplyStopsAfterMaxAttempts() {
 function testAriaHiddenIsNotCounted() {
   const { helpers, storage } = loadCore();
   const visible = fakeTab("Visible");
-  const userHidden = fakeTab("UserHidden", { display: "none" });
+  const userHidden = fakeTab("UserHidden", { [HIDDEN_ATTRIBUTE]: "true" });
   const ariaOnly = fakeTab("AriaOnly", { "aria-hidden": "true" });
 
   global.document = {
@@ -510,7 +519,7 @@ function testDuplicateNamesCountSheetTabsOnly() {
 function testActivateUnhidesBeforeClick() {
   const { helpers, storage } = loadCore();
   storage.setHiddenTabs(["Hidden"]);
-  const tab = fakeTab("Hidden", { display: "none" });
+  const tab = fakeTab("Hidden", { [HIDDEN_ATTRIBUTE]: "true" });
   const clicked = [];
   tab.dispatchEvent = (event) => {
     clicked.push(event.type);
@@ -524,7 +533,7 @@ function testActivateUnhidesBeforeClick() {
 
   const ok = helpers.activateSheetTab(tab, "Hidden", popup);
   assert.strictEqual(ok, true);
-  assert.strictEqual(tab.style.display, "");
+  assert.strictEqual(isHiddenTab(tab), false);
   assert.deepStrictEqual(storage.getHiddenTabs(), []);
   assert.ok(clicked.includes("click"));
   assert.strictEqual(popup.style.display, "none");
@@ -744,9 +753,9 @@ function testKeepOneVisiblePrefersActiveTab() {
   storage.setHiddenTabs(["Data", "Report", "Notes"]);
   helpers.applyHiddenTabsNow();
 
-  assert.strictEqual(report.style.display, "");
-  assert.strictEqual(data.style.display, "none");
-  assert.strictEqual(notes.style.display, "none");
+  assert.strictEqual(isHiddenTab(report), false);
+  assert.strictEqual(isHiddenTab(data), true);
+  assert.strictEqual(isHiddenTab(notes), true);
   assert.deepStrictEqual(storage.getHiddenTabs(), ["Data", "Notes"]);
 }
 
@@ -760,9 +769,9 @@ function testKeepOneVisibleUsesFirstTabWithoutActiveSheet() {
   storage.setHiddenTabs(["Data", "Report", "Notes"]);
   helpers.applyHiddenTabsNow();
 
-  assert.strictEqual(data.style.display, "");
-  assert.strictEqual(report.style.display, "none");
-  assert.strictEqual(notes.style.display, "none");
+  assert.strictEqual(isHiddenTab(data), false);
+  assert.strictEqual(isHiddenTab(report), true);
+  assert.strictEqual(isHiddenTab(notes), true);
   assert.deepStrictEqual(storage.getHiddenTabs(), ["Report", "Notes"]);
 }
 
@@ -777,8 +786,8 @@ function testKeepOneVisibleLeavesPartialHideAlone() {
 
   assert.strictEqual(kept, null);
   assert.deepStrictEqual(storage.getHiddenTabs(), ["Notes"]);
-  assert.strictEqual(data.style.display, "");
-  assert.strictEqual(notes.style.display, "");
+  assert.strictEqual(isHiddenTab(data), false);
+  assert.strictEqual(isHiddenTab(notes), false);
 }
 
 function testHideVisibleAbortsWhenActiveSheetUnknown() {
@@ -812,7 +821,7 @@ function testHideVisibleAbortsWhenActiveSheetUnknown() {
   listeners.click();
 
   assert.deepStrictEqual(storage.getHiddenTabs(), ["Notes"]);
-  assert.strictEqual(data.style.display, "");
+  assert.strictEqual(isHiddenTab(data), false);
   assert.strictEqual(undoActionBtn.hidden, true);
   assert.ok(undoBar.classList.contains("show"));
   assert.strictEqual(undoMessage.textContent, "Could not detect the active sheet. Nothing was hidden.");
@@ -833,8 +842,8 @@ function testUndoRestoreKeepsOneTabVisible() {
   storage.setHiddenTabs(["Data", "Report"]);
   popupContent.syncTabListFromHiddenSet(new Set(["Data", "Report"]), null, () => {});
 
-  assert.strictEqual(report.style.display, "");
-  assert.strictEqual(data.style.display, "none");
+  assert.strictEqual(isHiddenTab(report), false);
+  assert.strictEqual(isHiddenTab(data), true);
   assert.deepStrictEqual(storage.getHiddenTabs(), ["Data"]);
   assert.strictEqual(reportLi.dataset.isHidden, "false");
   assert.strictEqual(dataLi.dataset.isHidden, "true");

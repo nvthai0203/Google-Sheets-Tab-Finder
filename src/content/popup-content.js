@@ -29,7 +29,7 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
     if (!name) return;
     setSheetTabHidden(tab, hiddenSet.has(name));
     const li = findListItemByTabIndex(index) || findListItemByTabName(name);
-    updateListItemHiddenState(li, hiddenSet.has(name));
+    updateListItemHiddenState(li, hiddenSet.has(name) || isSheetsHiddenTabElement(tab));
   });
 
   const keptName = typeof keepOneSheetTabVisible === "function"
@@ -38,10 +38,10 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
   if (keptName) {
     getSheetTabs().forEach((tab, index) => {
       if (getSheetTabName(tab) !== keptName) return;
-      tab.style.display = "";
       updateListItemHiddenState(findListItemByTabIndex(index) || findListItemByTabName(keptName), false);
     });
   }
+  fitTabStrip();
 
   const popup = getSheetTabPopup?.() || searchInput?.closest("#sheetTabPopup");
   syncMissingTabRows(popup, hiddenSet, updateStats);
@@ -340,8 +340,9 @@ function ensureBulkActions(popup, searchInput) {
 
     visibleLis.forEach((li) => {
       const name = getListItemName(li);
-      // A row without a tab is hidden already, or no longer exists.
-      if (!name || li.dataset.missingFromBar === "true") return;
+      // A row without a tab is hidden already, or no longer exists. A sheet
+      // hidden with Sheets' own "Hide sheet" is not ours to remember.
+      if (!name || li.dataset.missingFromBar === "true" || li.dataset.hiddenBySheets === "true") return;
 
       if (name === activeName) {
         updateListItemHiddenState(li, false);
@@ -370,16 +371,10 @@ function ensureBulkActions(popup, searchInput) {
     setHiddenTabs([]);
 
     document.querySelectorAll("#tabList li").forEach((li) => {
-      updateListItemHiddenState(li, false);
+      if (li.dataset.hiddenBySheets !== "true") updateListItemHiddenState(li, false);
     });
 
-    if (typeof showAllExtensionHiddenSheetTabs === "function") {
-      showAllExtensionHiddenSheetTabs();
-    } else {
-      getSheetTabs().forEach((tab) => {
-        tab.style.display = "";
-      });
-    }
+    showAllExtensionHiddenSheetTabs();
     syncMissingTabRows(popup, new Set(), updateStats);
 
     showUndo("Shown all hidden tabs.", previousHiddenTabs);
@@ -398,9 +393,13 @@ function ensureBulkActions(popup, searchInput) {
   return updateStats;
 }
 
-/** What the rows show about the tab bar: names in order, and the active tab. */
+/** What the rows show about the tab bar: names in order, sheets hidden by Sheets, the active tab. */
 function getTabBarSignature() {
-  return JSON.stringify([getAllTabNames(), getActiveTabName()]);
+  return JSON.stringify([
+    getAllTabNames(),
+    getSheetTabs().filter(isSheetsHiddenTabElement).map(getSheetTabName),
+    getActiveTabName(),
+  ]);
 }
 
 function stopWatchingTabsForPopup(popup) {
@@ -410,7 +409,7 @@ function stopWatchingTabsForPopup(popup) {
 
 /**
  * While the popup is open, rebuild its list when a tab is added, removed,
- * renamed, moved or activated (e.g. by a collaborator).
+ * renamed, moved, activated or hidden by Sheets (e.g. by a collaborator).
  */
 function watchTabsForPopup(popup, updateStats) {
   stopWatchingTabsForPopup(popup);
@@ -434,7 +433,7 @@ function watchTabsForPopup(popup, updateStats) {
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["class"]
+    attributeFilter: ["class", "style"]
   });
   return true;
 }
@@ -527,6 +526,7 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     isActive = false,
     color = "",
     missingFromBar = false,
+    hiddenBySheets = false,
     isDuplicate = false,
     isFavorite = false
   } = options;
@@ -539,6 +539,8 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     li.title = `${tabText} ⚠️ Duplicate name detected`;
   } else if (missingFromBar) {
     li.title = `${tabText} (hidden — not in tab bar)`;
+  } else if (hiddenBySheets) {
+    li.title = `${tabText} (hidden with Google Sheets' "Hide sheet")`;
   } else {
     li.title = tabText;
   }
@@ -562,6 +564,7 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   li.dataset.tabName = tabText;
   li.dataset.tabIndex = String(index);
   li.dataset.tabColor = color;
+  if (hiddenBySheets) li.dataset.hiddenBySheets = "true";
   if (missingFromBar) {
     li.dataset.missingFromBar = "true";
   } else {
@@ -621,7 +624,8 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       tab,
       tabText,
       index,
-      isHidden: hiddenSet.has(tabText) || isExtensionHiddenTabElement(tab),
+      isHidden: hiddenSet.has(tabText) || isSheetsHiddenTabElement(tab),
+      hiddenBySheets: isSheetsHiddenTabElement(tab),
       isActive: tab.classList.contains(CONFIG.CLASSES.ACTIVE_TAB),
       isDuplicate: duplicateNames.has(tabText),
       isFavorite: favorites.has(tabText),

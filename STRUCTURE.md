@@ -17,7 +17,8 @@ Google-Sheets-Tab-Finder/
 │   │   └── storage.js        # chrome.storage.local + cache + cross-tab sync + migrate/prune
 │   ├── styles/
 │   │   ├── popup.css         # Popup UI and themes; every selector scoped to #sheetTabPopup
-│   │   └── button.css        # Floating button styles
+│   │   ├── button.css        # Floating button styles
+│   │   └── sheet-tabs.css    # Sheet tabs hidden by the extension
 │   └── utils/
 │       ├── constants.js
 │       ├── helpers.js
@@ -58,6 +59,8 @@ Edit the modules under `src/utils/` and `src/content/` (not the bundle). Node te
 ## Styles
 
 `popup.css` and `button.css` are injected into every Google Sheets page. Every selector must start with `#sheetTabPopup` or `#openSheetPopup`, theme variables are declared on those two elements (not `:root`), and keyframes use a `gstf-` prefix. `tests/css-scope.test.js` enforces this.
+
+`sheet-tabs.css` is the one exception: it styles Sheets' own tabs, but only those carrying `data-gstf-hidden="true"`. Never hide a tab with `display: none`. Sheets sizes the tab strip by its last tab and would shrink the strip to 20px on the next load or resize; it also uses `display: none` for its own “Hide sheet”. After showing tabs again, call `fitTabStrip()`, because Sheets does not resize the strip for changes it did not make.
 
 ## Releases
 
@@ -104,7 +107,7 @@ Most tests `require` the source modules with small doubles. `tests/popup-behavio
 | `popup-events.js` | Theme, font, close, search, keyboard nav, quick filters |
 | `popup-content.js` | History, favorites, sort, bulk hide/show, tab list rendering, following tab bar changes while open |
 | `storage.js` | `chrome.storage.local` + cache; scoped tab lists; UI prefs |
-| `helpers.js` | DOM utilities (`setSheetTabHidden` keeps the active tab visible), hidden-tab apply/watch, shortcuts, spreadsheet id |
+| `helpers.js` | DOM utilities (`setSheetTabHidden` keeps the active tab visible, `fitTabStrip` widens the tab strip), hidden-tab apply/watch, shortcuts, spreadsheet id |
 | `search.js` | Fuzzy scoring and quick-filter list refresh |
 | `build-content.js` | Concatenate sources into `content.bundle.js` |
 | `package.js` | Zip runtime files for the Chrome Web Store |

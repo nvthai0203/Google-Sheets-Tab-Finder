@@ -13,6 +13,9 @@ const HISTORY_KEY = "gstf:historyTabs:SHEET_A";
 // Same delay as CONFIG.STATS_UPDATE_DEBOUNCE, which delays list updates.
 const LIST_UPDATE_MS = 200;
 
+/** A tab is out of the bar when this extension or Sheets itself ("Hide sheet") hides it. */
+const isShown = (tab) => tab.style.display !== "none" && tab.getAttribute("data-gstf-hidden") !== "true";
+
 /**
  * Wait for the bundle's promises, then for timers of `ms` it already started.
  * Node runs timers with equal delays in the order they were created, so this
@@ -119,7 +122,7 @@ async function openSheets({
     window, bar, store, clock, document, Event, chrome, clicked, seenByPage, press, $, rows, renderBar, tabNamed, setActive, makeTab, strip,
     rowNames: () => rows().map((li) => li.dataset.tabName + (li.dataset.isHidden === "true" ? "(h)" : "")),
     row: (name) => rows().find((li) => li.dataset.tabName === name),
-    visibleTabs: () => strip.children.filter((tab) => tab.style.display !== "none").map((tab) => tab.textContent),
+    visibleTabs: () => strip.children.filter(isShown).map((tab) => tab.textContent),
     hidden: () => JSON.parse(store[HIDDEN_KEY]),
     favorites: () => JSON.parse(store[FAVORITE_KEY]),
     star: (name) => rows().find((li) => li.dataset.tabName === name).querySelector(".favorite-btn"),
@@ -491,7 +494,7 @@ test("listed rows leave their layout to the stylesheet", async () => {
 test("hidden tabs stay hidden when Sheets replaces the tab strip", async () => {
   const s = await openSheets({ hidden: ["B"], patches: [FAST_BOOT] });
   await finishLoading(s);
-  const shown = (strip) => strip.children.filter((tab) => tab.style.display !== "none").map((tab) => tab.textContent);
+  const shown = (strip) => strip.children.filter(isShown).map((tab) => tab.textContent);
 
   const strip = s.document.createElement("div");
   strip.append(...["A", "B", "C"].map(s.makeTab));
@@ -619,4 +622,150 @@ test("nothing is saved over data that could not be read", async (t) => {
   s.$("#showAllTabs").click();
   s.row("C").click();
   assert.deepStrictEqual(s.store, before);
+});
+
+// ---- The tab strip collapsing ------------------------------------------------------
+
+/**
+ * How the real Sheets sizes the tab strip: by the box of the last tab that Sheets
+ * itself shows. Without a box, i.e. with display:none, the strip shrinks to 20px
+ * and no tab can be seen.
+ */
+function sheetsStripCollapses(strip, hiddenBySheets = []) {
+  const last = strip.children.filter((tab) => !hiddenBySheets.includes(tab.textContent)).at(-1);
+  return last.style.display === "none";
+}
+
+test("hiding the last tab does not collapse the tab strip", async () => {
+  const s = await openSheets({ hidden: ["C"] });
+  assert.deepStrictEqual(s.visibleTabs(), ["A", "B"]);
+  assert.strictEqual(sheetsStripCollapses(s.strip), false);
+
+  await s.open();
+  s.$("#hideAllTabs").click();
+  assert.deepStrictEqual(s.visibleTabs(), ["A"]);
+  assert.strictEqual(sheetsStripCollapses(s.strip), false);
+
+  s.chrome.storage.local.set({ [HIDDEN_KEY]: '["C"]' });
+  assert.deepStrictEqual(s.visibleTabs(), ["A", "B"]);
+  assert.strictEqual(sheetsStripCollapses(s.strip), false);
+});
+
+/** Give the fake bar the measurements of the real one, 1300px wide. */
+function layOutBar(s, { stripWidth, contentWidth, minRight = 0 }) {
+  const LEFT = 85;
+  const TABLE = 1300;
+  const table = s.document.createElement("table");
+  const cell = s.document.createElement("td");
+  cell.className = "docs-sheet-outer-container";
+  const right = s.document.createElement("td");
+  s.document.body.appendChild(table);
+  table.append(cell, right);
+  cell.appendChild(s.strip);
+  cell.style.width = `${stripWidth + 10}px`;
+  s.strip.style.width = `${stripWidth}px`;
+  const cellWidth = () => parseFloat(cell.style.width);
+  Object.defineProperties(right, { offsetWidth: { get: () => Math.max(minRight, TABLE - LEFT - cellWidth()) } });
+  Object.defineProperties(table, { offsetWidth: { get: () => LEFT + cellWidth() + right.offsetWidth } });
+  Object.defineProperties(s.strip, {
+    clientWidth: { get: () => parseFloat(s.strip.style.width) },
+    scrollWidth: { get: () => Math.max(contentWidth(), parseFloat(s.strip.style.width)) },
+  });
+  return { cellWidth, tableWidth: () => table.offsetWidth };
+}
+
+const TAB_WIDTH = 120;
+const shownWidth = (s) => () => s.visibleTabs().length * TAB_WIDTH;
+
+test("Show Hidden widens a strip that Sheets sized for fewer tabs", async () => {
+  const s = await openSheets({ hidden: ["B", "C"] });
+  const bar = layOutBar(s, { stripWidth: TAB_WIDTH, contentWidth: shownWidth(s) });
+  await s.open();
+  assert.strictEqual(s.strip.clientWidth, TAB_WIDTH);
+  s.$("#showAllTabs").click();
+  assert.strictEqual(s.strip.clientWidth, 3 * TAB_WIDTH, "every tab fits");
+  assert.strictEqual(bar.cellWidth(), 3 * TAB_WIDTH + 10);
+});
+
+test("the strip is never wider than Sheets itself would make it", async () => {
+  const tabs = Array.from({ length: 20 }, (_, i) => `T${i}`);
+  const s = await openSheets({ tabs, active: "T0", hidden: tabs.slice(1) });
+  const bar = layOutBar(s, { stripWidth: TAB_WIDTH, contentWidth: shownWidth(s) });
+  await s.open();
+  s.$("#showAllTabs").click();
+  assert.strictEqual(bar.cellWidth(), 1000, "1300 - 85 on the left - 215 on the right");
+  s.$("#undoActionBtn").click();
+  s.$("#showAllTabs").click();
+  assert.strictEqual(bar.cellWidth(), 1000, "doing it again changes nothing");
+});
+
+test("the strip gives way when the cells next to it cannot shrink", async () => {
+  const tabs = Array.from({ length: 20 }, (_, i) => `T${i}`);
+  const s = await openSheets({ tabs, active: "T0", hidden: tabs.slice(1) });
+  const bar = layOutBar(s, { stripWidth: TAB_WIDTH, contentWidth: shownWidth(s), minRight: 400 });
+  await s.open();
+  s.$("#showAllTabs").click();
+  assert.strictEqual(bar.cellWidth(), 815);
+  assert.strictEqual(bar.tableWidth(), 1300);
+});
+
+// ---- Sheets' own "Hide sheet" ------------------------------------------------------
+
+async function withSheetHiddenBySheets(options = {}) {
+  const s = await openSheets({ tabs: ["A", "Native", "B", "C"], ...options });
+  s.tabNamed("Native").style.display = "none";
+  return s;
+}
+
+test("opening the popup does not save sheets hidden by Sheets as our own", async () => {
+  const s = await withSheetHiddenBySheets({ hidden: ["B"] });
+  await s.open();
+  assert.deepStrictEqual(s.hidden(), ["B"]);
+  assert.deepStrictEqual(s.rowNames(), ["A", "Native(h)", "B(h)", "C"]);
+  assert.match(s.row("Native").title, /Hide sheet/);
+  assert.match(s.$("#tabStats").textContent, /Total: 4 \| Hidden: 2 \| Visible: 2/);
+});
+
+test("sheets hidden by Sheets that were saved by mistake are dropped again", async () => {
+  const s = await withSheetHiddenBySheets({ hidden: ["Native", "B"] });
+  await s.open();
+  assert.deepStrictEqual(s.hidden(), ["B"]);
+});
+
+test("Hide Visible, Show Hidden and Undo leave sheets hidden by Sheets alone", async () => {
+  const s = await withSheetHiddenBySheets();
+  await s.open();
+  s.$("#hideAllTabs").click();
+  assert.deepStrictEqual(s.hidden(), ["B", "C"]);
+  s.$("#showAllTabs").click();
+  assert.deepStrictEqual(s.visibleTabs(), ["A", "B", "C"]);
+  assert.deepStrictEqual(s.rowNames(), ["A", "Native(h)", "B", "C"]);
+  s.$("#undoActionBtn").click();
+  assert.deepStrictEqual(s.visibleTabs(), ["A"]);
+  assert.deepStrictEqual(s.hidden(), ["B", "C"]);
+  assert.strictEqual(s.tabNamed("Native").style.display, "none");
+});
+
+test("hiding a tab in another window does not show sheets hidden by Sheets", async () => {
+  for (const open of [false, true]) {
+    const s = await withSheetHiddenBySheets();
+    if (open) await s.open();
+    s.chrome.storage.local.set({ [HIDDEN_KEY]: '["B"]' });
+    await wait();
+    assert.deepStrictEqual(s.visibleTabs(), ["A", "C"], `popup open: ${open}`);
+  }
+});
+
+test("one tab stays visible even when the only others are hidden by Sheets", async () => {
+  const s = await withSheetHiddenBySheets({ active: null });
+  s.chrome.storage.local.set({ [HIDDEN_KEY]: '["A","B","C"]' });
+  await wait();
+  assert.deepStrictEqual(s.visibleTabs(), ["A"]);
+});
+
+test("clicking a sheet hidden by Sheets opens it", async () => {
+  const s = await withSheetHiddenBySheets();
+  await s.open();
+  s.row("Native").click();
+  assert.deepStrictEqual(s.clicked, ["Native"]);
 });

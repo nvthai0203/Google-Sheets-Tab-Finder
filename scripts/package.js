@@ -25,6 +25,7 @@ const PACKAGE_FILES = [
   "src/content/content.bundle.js",
   "src/styles/popup.css",
   "src/styles/button.css",
+  "src/styles/sheet-tabs.css",
 ];
 
 function walk(rel) {

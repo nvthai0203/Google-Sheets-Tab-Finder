@@ -146,11 +146,17 @@ test("clicking a hidden tab still switches to it after an update", async () => {
   chrome.invalidate();
 
   const clicks = [];
+  let hidden = "true";
   const tab = {
-    style: { display: "none" },
+    style: { display: "" },
+    getAttribute: () => hidden,
+    removeAttribute: () => {
+      hidden = null;
+    },
     querySelector: () => ({ textContent: "Hidden" }),
     dispatchEvent: (event) => clicks.push(event.type),
   };
+  global.document = { querySelector: () => null, querySelectorAll: () => [] };
   const popup = { style: { display: "block" } };
   global.hidePopup = (el) => {
     el.style.display = "none";
@@ -158,7 +164,7 @@ test("clicking a hidden tab still switches to it after an update", async () => {
 
   quietly(() => assert.strictEqual(helpers.activateSheetTab(tab, "Hidden", popup), true));
   assert.ok(clicks.includes("click"), "before the fix, showTab threw before the click");
-  assert.strictEqual(tab.style.display, "");
+  assert.strictEqual(hidden, null);
   assert.strictEqual(popup.style.display, "none");
   delete global.hidePopup;
 });
