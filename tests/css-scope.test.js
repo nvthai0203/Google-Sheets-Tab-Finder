@@ -44,6 +44,14 @@ for (const file of ["popup.css", "button.css"]) {
   });
 }
 
+test("sheet-tabs.css only styles tabs this extension hides, and keeps their box", () => {
+  const css = fs.readFileSync(path.join(STYLES, "sheet-tabs.css"), "utf8");
+  assert.deepStrictEqual(collectSelectors(css), ['.docs-sheet-tab[data-gstf-hidden="true"]']);
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(rules, /width: 0 !important/);
+  assert.doesNotMatch(rules, /display/, "a last tab without a box collapses Sheets' tab strip");
+});
+
 test("theme tokens are not declared on :root", () => {
   const css = fs.readFileSync(path.join(STYLES, "popup.css"), "utf8");
   assert.ok(!/:root/.test(css.replace(/\/\*[\s\S]*?\*\//g, "")));

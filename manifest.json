@@ -34,7 +34,8 @@
       ],
       "css": [
         "src/styles/popup.css",
-        "src/styles/button.css"
+        "src/styles/button.css",
+        "src/styles/sheet-tabs.css"
       ]
     }
   ]

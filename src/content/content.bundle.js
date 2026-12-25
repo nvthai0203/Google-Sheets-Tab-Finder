@@ -52,6 +52,10 @@ const CONFIG = {
     MAX_HIDDEN_APPLY_ATTEMPTS: 40,
     UNDO_TIMEOUT_MS: 5000,
 
+    // Width Sheets leaves free to the right of the tab strip (scroll arrows and
+    // status area), measured on the real page.
+    TAB_STRIP_RESERVED_PX: 215,
+
     // Selectors
     SELECTORS: {
         SHEET_TAB: '.docs-sheet-tab',
@@ -59,8 +63,13 @@ const CONFIG = {
         TAB_COLOR: '.docs-sheet-tab-color',
         ACTIVE_TAB: '.docs-sheet-active-tab',
         SHEET_BUTTON_BAR: '.docs-sheet-button-bar',
+        TAB_STRIP_CELL: '.docs-sheet-outer-container',
         SHEET_MENU_BUTTON: '.docs-sheet-menu-button'
     },
+
+    // Set to "true" on the sheet tabs this extension hides; styled by
+    // src/styles/sheet-tabs.css.
+    HIDDEN_TAB_ATTRIBUTE: 'data-gstf-hidden',
 
     // Class names Sheets puts on its own elements.
     CLASSES: {
@@ -194,13 +203,23 @@ function getSheetTabName(tab) {
 }
 
 /**
- * Whether this extension has set a sheet tab to display:none.
- * Ignores Sheets-owned aria-hidden.
+ * Whether this extension hides a sheet tab in the tab bar.
  * @param {HTMLElement} tab
  * @returns {boolean}
  */
 function isExtensionHiddenTabElement(tab) {
-    return Boolean(tab) && tab.style.display === "none";
+    return tab?.getAttribute?.(CONFIG.HIDDEN_TAB_ATTRIBUTE) === "true";
+}
+
+/**
+ * Whether the sheet is hidden with Sheets' own "Hide sheet". Sheets keeps such a
+ * tab in the bar with an inline display:none, and shows it again by itself when
+ * the sheet is opened. This extension never sets or clears that style.
+ * @param {HTMLElement} tab
+ * @returns {boolean}
+ */
+function isSheetsHiddenTabElement(tab) {
+    return tab?.style?.display === "none";
 }
 
 function isActiveSheetTab(tab) {
@@ -212,17 +231,59 @@ function isActiveSheetTab(tab) {
  * visible, or the bar would show no current sheet. It can be in the hidden set
  * when it was opened by link or from Sheets' own menu, or when another window
  * hid it; it stays in the set and is hidden once the user leaves it.
+ *
+ * Marks the tab instead of setting display:none. Sheets sizes the tab strip by
+ * its last tab: with display:none on that tab, the next page load or window
+ * resize shrank the strip to 20px and every tab was gone. Sheets also uses
+ * display:none for its own hidden sheets, which must be told apart.
  * @param {HTMLElement} tab
  * @param {boolean} hidden
  */
 function setSheetTabHidden(tab, hidden) {
-    const display = hidden && !isActiveSheetTab(tab) ? "none" : "";
-    if (tab.style.display !== display) tab.style.display = display;
+    const hide = hidden && !isActiveSheetTab(tab) && !isSheetsHiddenTabElement(tab);
+    if (hide === isExtensionHiddenTabElement(tab)) return;
+    if (hide) tab.setAttribute(CONFIG.HIDDEN_TAB_ATTRIBUTE, "true");
+    else tab.removeAttribute(CONFIG.HIDDEN_TAB_ATTRIBUTE);
 }
 
 /**
- * Stats for extension-hidden tabs.
- * Storage is the source of truth — Sheets may remove display:none tabs from the
+ * Widen the tab strip when tabs shown again do not fit. Sheets sizes the strip
+ * only on load, on a window resize or when its own tabs change, so a strip sized
+ * while tabs were hidden stays too narrow for them. Sheets replaces this width
+ * the next time it lays out the bar.
+ * @returns {boolean} whether the strip was widened
+ */
+function fitTabStrip() {
+    const strip = getTabsContainer();
+    const cell = strip?.closest?.(CONFIG.SELECTORS.TAB_STRIP_CELL);
+    const table = cell?.closest?.("table");
+    if (!table || !cell.parentElement) return false;
+
+    const cellWidth = parseFloat(cell.style.width);
+    const stripWidth = parseFloat(strip.style.width);
+    const cells = [...cell.parentElement.children];
+    const right = cells.slice(cells.indexOf(cell) + 1).reduce((sum, el) => sum + el.offsetWidth, 0);
+    const missing = strip.scrollWidth - strip.clientWidth;
+    const grow = Math.floor(Math.min(missing, right - CONFIG.TAB_STRIP_RESERVED_PX));
+    // Also false when a width is not a number, i.e. Sheets changed its layout.
+    if (!(grow > 0 && cellWidth > 0 && stripWidth > 0)) return false;
+
+    const setWidth = (extra) => {
+        cell.style.width = `${cellWidth + extra}px`;
+        strip.style.width = `${stripWidth + extra}px`;
+    };
+    const tableWidth = table.offsetWidth;
+    setWidth(grow);
+    // The cells on the right did not give way: take back what does not fit.
+    const overflow = table.offsetWidth - tableWidth;
+    if (overflow > 0) setWidth(Math.max(0, grow - overflow));
+    return true;
+}
+
+/**
+ * Stats for hidden tabs. hiddenCount includes sheets hidden with Sheets' own
+ * "Hide sheet"; hiddenNames is only what this extension hides.
+ * For the latter storage is the source of truth — Sheets may remove display:none tabs from the
  * tab bar, so counting only current DOM nodes under-reports Hidden and breaks
  * the Hidden filter when those rows are missing from the list.
  * @returns {{ totalTabs: number, hiddenCount: number, visibleCount: number, hiddenNames: string[] }}
@@ -232,20 +293,25 @@ function getHiddenTabStats() {
     const hiddenSet = new Set(fromStorage);
     const tabs = getSheetTabs();
     const domNames = new Set();
+    let sheetsHiddenCount = 0;
 
     tabs.forEach((tab) => {
         const name = getSheetTabName(tab);
         if (!name) return;
         domNames.add(name);
-        // Recover tabs still visually hidden if storage was briefly empty.
-        if (isExtensionHiddenTabElement(tab)) {
+        if (isSheetsHiddenTabElement(tab)) {
+            // Not ours, even if stored: versions up to 3.7.0 saved these by mistake.
+            sheetsHiddenCount += 1;
+            hiddenSet.delete(name);
+        } else if (isExtensionHiddenTabElement(tab)) {
+            // Recover tabs still visually hidden if storage was briefly empty.
             hiddenSet.add(name);
         }
     });
 
     const hiddenNames = [...hiddenSet];
     const storageOnly = hiddenNames.filter((name) => !domNames.has(name)).length;
-    const hiddenCount = hiddenNames.length;
+    const hiddenCount = hiddenNames.length + sheetsHiddenCount;
     const totalTabs = tabs.length + storageOnly;
     const visibleCount = Math.max(0, totalTabs - hiddenCount);
 
@@ -258,8 +324,7 @@ function getHiddenTabStats() {
 }
 
 /**
- * Count tabs hidden by this extension (storage + inline display we set).
- * Ignores Sheets-owned aria-hidden.
+ * Count hidden tabs, see getHiddenTabStats.
  * @returns {number} Number of hidden tabs
  */
 function getActualHiddenCount() {
@@ -267,8 +332,8 @@ function getActualHiddenCount() {
 }
 
 /**
- * If sheet tabs still have inline display:none but are missing from storage,
- * write them back so stats/filter match what the user sees in the tab bar.
+ * Bring storage in line with the tab bar when the popup opens: add tabs this
+ * extension still hides there, drop sheets that Sheets itself hides.
  * @returns {string[]} Current hidden tab names after repair
  */
 function reconcileHiddenTabsWithDom() {
@@ -347,14 +412,15 @@ function getActiveTabName() {
 
 function findSheetTabByName(tabName) {
     const matches = getSheetTabs().filter((tab) => getSheetTabName(tab) === tabName);
-    return matches.find((tab) => tab.style.display !== "none") || matches[0] || null;
+    return matches.find((tab) => !isExtensionHiddenTabElement(tab) && !isSheetsHiddenTabElement(tab)) || matches[0] || null;
 }
 
 function activateSheetTab(tab, tabName, popup) {
     if (!tab || !tabName) return false;
     if (typeof showTab === "function") showTab(tabName);
-    tab.style.display = "";
+    setSheetTabHidden(tab, false);
     simulateClick(tab);
+    fitTabStrip();
     if (typeof addToHistory === "function") addToHistory(tabName);
     if (popup && typeof hidePopup === "function") hidePopup(popup);
     return true;
@@ -403,13 +469,14 @@ function getHiddenTabsApplyState() {
  * @returns {string|null} Name of the tab kept visible, or null if nothing changed
  */
 function keepOneSheetTabVisible(hiddenSet, { persist = true } = {}) {
-    const named = getSheetTabs().filter((tab) => getSheetTabName(tab));
+    // Sheets hidden by Sheets are not in the bar either way.
+    const named = getSheetTabs().filter((tab) => getSheetTabName(tab) && !isSheetsHiddenTabElement(tab));
     if (named.length === 0) return null;
     if (named.some((tab) => !hiddenSet.has(getSheetTabName(tab)))) return null;
 
     const keep = named.find(isActiveSheetTab) || named[0];
     const name = getSheetTabName(keep);
-    keep.style.display = "";
+    setSheetTabHidden(keep, false);
     hiddenSet.delete(name);
     if (persist && typeof showTab === "function") showTab(name);
     return name;
@@ -418,8 +485,8 @@ function keepOneSheetTabVisible(hiddenSet, { persist = true } = {}) {
 /**
  * Hide sheet tabs whose names are in storage.
  * Does not force-show other tabs — a temporary empty storage read (e.g. before
- * chrome.storage hydrate) must not wipe display:none the user already applied.
- * Explicit show paths (Show Hidden, activate) clear display themselves.
+ * chrome.storage hydrate) must not show tabs the user already hid.
+ * Explicit show paths (Show Hidden, activate) unmark the tabs themselves.
  * The one exception is the active tab, see setSheetTabHidden.
  * @param {{ persist?: boolean }} [options] see keepOneSheetTabVisible
  */
@@ -434,11 +501,13 @@ function applyHiddenTabsNow({ persist = true } = {}) {
         const name = getSheetTabName(tab);
         if (name && hiddenSet.has(name)) setSheetTabHidden(tab, true);
     });
+    // The active tab may just have been shown in a strip sized without it.
+    fitTabStrip();
     return true;
 }
 
 /**
- * Make every sheet tab's display match the hidden set: hide names in it, show
+ * Make every sheet tab match the hidden set: hide names in it, show
  * the rest. Unlike applyHiddenTabsNow this also un-hides, so use it only when
  * the set is known to be complete (e.g. another tab changed storage).
  * Keeps at least one tab visible, without changing storage.
@@ -451,15 +520,15 @@ function syncSheetTabsToHiddenSet(hiddenSet) {
         setSheetTabHidden(tab, hiddenSet.has(name));
     });
     keepOneSheetTabVisible(hiddenSet, { persist: false });
+    fitTabStrip();
 }
 
 /**
- * Clear inline display:none on every sheet tab (used by Show Hidden).
+ * Show every sheet tab this extension hides (used by Show Hidden).
  */
 function showAllExtensionHiddenSheetTabs() {
-    getSheetTabs().forEach((tab) => {
-        tab.style.display = "";
-    });
+    getSheetTabs().forEach((tab) => setSheetTabHidden(tab, false));
+    fitTabStrip();
 }
 
 function startWatchingSheetTabsForHiddenState() {
@@ -597,6 +666,8 @@ if (typeof module !== "undefined" && module.exports) {
         getSheetTabByIndex,
         getSheetTabName,
         isExtensionHiddenTabElement,
+        isSheetsHiddenTabElement,
+        fitTabStrip,
         isActiveSheetTab,
         setSheetTabHidden,
         getHiddenTabStats,
@@ -2093,7 +2164,7 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
     if (!name) return;
     setSheetTabHidden(tab, hiddenSet.has(name));
     const li = findListItemByTabIndex(index) || findListItemByTabName(name);
-    updateListItemHiddenState(li, hiddenSet.has(name));
+    updateListItemHiddenState(li, hiddenSet.has(name) || isSheetsHiddenTabElement(tab));
   });
 
   const keptName = typeof keepOneSheetTabVisible === "function"
@@ -2102,10 +2173,10 @@ function syncTabListFromHiddenSet(hiddenSet, searchInput, updateStats) {
   if (keptName) {
     getSheetTabs().forEach((tab, index) => {
       if (getSheetTabName(tab) !== keptName) return;
-      tab.style.display = "";
       updateListItemHiddenState(findListItemByTabIndex(index) || findListItemByTabName(keptName), false);
     });
   }
+  fitTabStrip();
 
   const popup = getSheetTabPopup?.() || searchInput?.closest("#sheetTabPopup");
   syncMissingTabRows(popup, hiddenSet, updateStats);
@@ -2404,8 +2475,9 @@ function ensureBulkActions(popup, searchInput) {
 
     visibleLis.forEach((li) => {
       const name = getListItemName(li);
-      // A row without a tab is hidden already, or no longer exists.
-      if (!name || li.dataset.missingFromBar === "true") return;
+      // A row without a tab is hidden already, or no longer exists. A sheet
+      // hidden with Sheets' own "Hide sheet" is not ours to remember.
+      if (!name || li.dataset.missingFromBar === "true" || li.dataset.hiddenBySheets === "true") return;
 
       if (name === activeName) {
         updateListItemHiddenState(li, false);
@@ -2434,16 +2506,10 @@ function ensureBulkActions(popup, searchInput) {
     setHiddenTabs([]);
 
     document.querySelectorAll("#tabList li").forEach((li) => {
-      updateListItemHiddenState(li, false);
+      if (li.dataset.hiddenBySheets !== "true") updateListItemHiddenState(li, false);
     });
 
-    if (typeof showAllExtensionHiddenSheetTabs === "function") {
-      showAllExtensionHiddenSheetTabs();
-    } else {
-      getSheetTabs().forEach((tab) => {
-        tab.style.display = "";
-      });
-    }
+    showAllExtensionHiddenSheetTabs();
     syncMissingTabRows(popup, new Set(), updateStats);
 
     showUndo("Shown all hidden tabs.", previousHiddenTabs);
@@ -2462,9 +2528,13 @@ function ensureBulkActions(popup, searchInput) {
   return updateStats;
 }
 
-/** What the rows show about the tab bar: names in order, and the active tab. */
+/** What the rows show about the tab bar: names in order, sheets hidden by Sheets, the active tab. */
 function getTabBarSignature() {
-  return JSON.stringify([getAllTabNames(), getActiveTabName()]);
+  return JSON.stringify([
+    getAllTabNames(),
+    getSheetTabs().filter(isSheetsHiddenTabElement).map(getSheetTabName),
+    getActiveTabName(),
+  ]);
 }
 
 function stopWatchingTabsForPopup(popup) {
@@ -2474,7 +2544,7 @@ function stopWatchingTabsForPopup(popup) {
 
 /**
  * While the popup is open, rebuild its list when a tab is added, removed,
- * renamed, moved or activated (e.g. by a collaborator).
+ * renamed, moved, activated or hidden by Sheets (e.g. by a collaborator).
  */
 function watchTabsForPopup(popup, updateStats) {
   stopWatchingTabsForPopup(popup);
@@ -2498,7 +2568,7 @@ function watchTabsForPopup(popup, updateStats) {
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["class"]
+    attributeFilter: ["class", "style"]
   });
   return true;
 }
@@ -2591,6 +2661,7 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     isActive = false,
     color = "",
     missingFromBar = false,
+    hiddenBySheets = false,
     isDuplicate = false,
     isFavorite = false
   } = options;
@@ -2603,6 +2674,8 @@ function appendTabListItem(popup, tabList, updateStats, options) {
     li.title = `${tabText} ⚠️ Duplicate name detected`;
   } else if (missingFromBar) {
     li.title = `${tabText} (hidden — not in tab bar)`;
+  } else if (hiddenBySheets) {
+    li.title = `${tabText} (hidden with Google Sheets' "Hide sheet")`;
   } else {
     li.title = tabText;
   }
@@ -2626,6 +2699,7 @@ function appendTabListItem(popup, tabList, updateStats, options) {
   li.dataset.tabName = tabText;
   li.dataset.tabIndex = String(index);
   li.dataset.tabColor = color;
+  if (hiddenBySheets) li.dataset.hiddenBySheets = "true";
   if (missingFromBar) {
     li.dataset.missingFromBar = "true";
   } else {
@@ -2685,7 +2759,8 @@ function renderTabList(popup, tabList, searchInput, updateStats) {
       tab,
       tabText,
       index,
-      isHidden: hiddenSet.has(tabText) || isExtensionHiddenTabElement(tab),
+      isHidden: hiddenSet.has(tabText) || isSheetsHiddenTabElement(tab),
+      hiddenBySheets: isSheetsHiddenTabElement(tab),
       isActive: tab.classList.contains(CONFIG.CLASSES.ACTIVE_TAB),
       isDuplicate: duplicateNames.has(tabText),
       isFavorite: favorites.has(tabText),

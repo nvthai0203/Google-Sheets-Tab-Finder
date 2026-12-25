@@ -8,13 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The tab list at the bottom of Sheets no longer disappears. When the last tab was hidden, the next page load or window resize shrank the whole tab bar to 20px, and Show Hidden did not bring it back.
+- Showing tabs again widens the tab bar to fit them, even if Sheets sized it while they were hidden.
+- Sheets hidden with Google Sheets' own "Hide sheet" are no longer treated as hidden by this extension. Opening the popup saved them, and Show Hidden or a change in another window put them back in the tab bar. Names saved by mistake are removed when the popup opens.
 - Holding the mouse button on All Sheets for more than half a second no longer closes the popup on release. The same happened when a large spreadsheet was slow to draw the list.
 - Long tab names end in "…" again instead of running under the star.
 - Hidden tabs stay hidden when Sheets replaces its tab bar, or draws it late on a slow spreadsheet.
 - A tab bar that is only partly drawn no longer takes a tab off the hidden list.
 - Favorites, recent tabs and hidden tabs are no longer overwritten when the popup is used before saved data is loaded, or when loading fails. The popup waits for the data; if it cannot be read, it says so and saves nothing until the page is reloaded.
 
+### Changed
+- Sheets hidden with "Hide sheet" are still listed as hidden, and clicking one opens it. Hide Visible, Show Hidden and Undo leave them alone.
+
 ### Development
+- Hidden tabs are marked with `data-gstf-hidden` and styled by the new `src/styles/sheet-tabs.css`, instead of an inline `display: none`.
 - Tests pass on a Windows checkout. `.gitattributes` keeps text files at LF.
 
 ## [3.7.0] - 2026-12-23

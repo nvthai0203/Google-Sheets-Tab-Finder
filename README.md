@@ -22,6 +22,7 @@ Install: [Search Tabs - Google Sheets](https://chromewebstore.google.com/detail/
 - Real-time stats: total, hidden, visible.
 - Hidden tabs stay in sync across browser tabs showing the same spreadsheet.
 - Hiding is visual only: it hides the tab in your tab bar, not the sheet itself.
+- Sheets hidden with Google Sheets’ own “Hide sheet” are listed as hidden too, but the bulk actions leave them alone. Click one to open it.
 - The sheet you are on always keeps its tab, even if it is on the hidden list; it is hidden again when you leave it.
 
 ### Favorites
@@ -141,7 +142,8 @@ Google-Sheets-Tab-Finder/
 │   │   └── storage.js           # chrome.storage.local, cross-tab sync, migration, pruning
 │   ├── styles/
 │   │   ├── popup.css            # Popup UI and themes; every selector scoped to #sheetTabPopup
-│   │   └── button.css           # Floating button styles
+│   │   ├── button.css           # Floating button styles
+│   │   └── sheet-tabs.css       # Tabs hidden by the extension
 │   └── utils/
 │       ├── constants.js
 │       ├── helpers.js

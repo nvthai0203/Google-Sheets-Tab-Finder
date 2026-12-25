@@ -1,0 +1,12 @@
+/* Sheet tabs hidden by this extension. The attribute is set by setSheetTabHidden.
+   Zero width instead of display: none: Sheets sizes the tab strip by its last
+   tab, and a last tab without a box shrinks the whole strip to nothing. */
+.docs-sheet-tab[data-gstf-hidden="true"] {
+    width: 0 !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: hidden !important;
+    visibility: hidden !important;
+}
