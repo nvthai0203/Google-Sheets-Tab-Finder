@@ -363,6 +363,7 @@ function activateSheetTab(tab, tabName, popup) {
 let hiddenTabsApplyTimer = null;
 let hiddenTabsApplyAttempts = 0;
 let hiddenTabsObserver = null;
+let watchedTabsContainer = null;
 let lastActiveSheetTab = null;
 
 function stopApplyingHiddenTabs() {
@@ -378,6 +379,7 @@ function stopWatchingSheetTabsForHiddenState() {
         hiddenTabsObserver.disconnect();
         hiddenTabsObserver = null;
     }
+    watchedTabsContainer = null;
 }
 
 function getHiddenTabsApplyState() {
@@ -389,14 +391,18 @@ function getHiddenTabsApplyState() {
 }
 
 /**
- * If hiddenSet covers every named sheet tab, show one again and drop it from storage.
+ * If hiddenSet covers every named sheet tab, show one again and drop it from the set.
  * With zero visible tabs the bottom bar looks gone and the user cannot get back
  * without clearing extension storage.
  * Keeps the active tab when Sheets marks one, otherwise the first named tab.
+ * By default it is dropped from storage too. Pass persist: false when no user
+ * action caused the call: Sheets may have drawn only part of the bar, and a tab
+ * that merely came first must not lose its hidden state for good.
  * @param {Set<string>} hiddenSet
+ * @param {{ persist?: boolean }} [options]
  * @returns {string|null} Name of the tab kept visible, or null if nothing changed
  */
-function keepOneSheetTabVisible(hiddenSet) {
+function keepOneSheetTabVisible(hiddenSet, { persist = true } = {}) {
     const named = getSheetTabs().filter((tab) => getSheetTabName(tab));
     if (named.length === 0) return null;
     if (named.some((tab) => !hiddenSet.has(getSheetTabName(tab)))) return null;
@@ -405,7 +411,7 @@ function keepOneSheetTabVisible(hiddenSet) {
     const name = getSheetTabName(keep);
     keep.style.display = "";
     hiddenSet.delete(name);
-    if (typeof showTab === "function") showTab(name);
+    if (persist && typeof showTab === "function") showTab(name);
     return name;
 }
 
@@ -415,14 +421,15 @@ function keepOneSheetTabVisible(hiddenSet) {
  * chrome.storage hydrate) must not wipe display:none the user already applied.
  * Explicit show paths (Show Hidden, activate) clear display themselves.
  * The one exception is the active tab, see setSheetTabHidden.
+ * @param {{ persist?: boolean }} [options] see keepOneSheetTabVisible
  */
-function applyHiddenTabsNow() {
+function applyHiddenTabsNow({ persist = true } = {}) {
     const tabs = getSheetTabs();
     if (tabs.length === 0) return false;
 
     const hiddenTabs = typeof getHiddenTabs === "function" ? getHiddenTabs() : [];
     const hiddenSet = new Set(hiddenTabs);
-    keepOneSheetTabVisible(hiddenSet);
+    keepOneSheetTabVisible(hiddenSet, { persist });
     tabs.forEach((tab) => {
         const name = getSheetTabName(tab);
         if (name && hiddenSet.has(name)) setSheetTabHidden(tab, true);
@@ -434,7 +441,7 @@ function applyHiddenTabsNow() {
  * Make every sheet tab's display match the hidden set: hide names in it, show
  * the rest. Unlike applyHiddenTabsNow this also un-hides, so use it only when
  * the set is known to be complete (e.g. another tab changed storage).
- * Keeps at least one tab visible.
+ * Keeps at least one tab visible, without changing storage.
  * @param {Set<string>} hiddenSet
  */
 function syncSheetTabsToHiddenSet(hiddenSet) {
@@ -443,7 +450,7 @@ function syncSheetTabsToHiddenSet(hiddenSet) {
         if (!name) return;
         setSheetTabHidden(tab, hiddenSet.has(name));
     });
-    keepOneSheetTabVisible(hiddenSet);
+    keepOneSheetTabVisible(hiddenSet, { persist: false });
 }
 
 /**
@@ -469,7 +476,7 @@ function startWatchingSheetTabsForHiddenState() {
         const active = getSheetTabs().find(isActiveSheetTab) || null;
         if (onlyClasses && active === lastActiveSheetTab) return;
         lastActiveSheetTab = active;
-        applyHiddenTabsNow();
+        applyHiddenTabsNow({ persist: false });
     });
     hiddenTabsObserver.observe(container, {
         childList: true,
@@ -477,13 +484,27 @@ function startWatchingSheetTabsForHiddenState() {
         attributes: true,
         attributeFilter: ["class"]
     });
+    watchedTabsContainer = container;
+    return true;
+}
+
+/**
+ * Hide tabs again when the tab bar is not the one being watched: Sheets replaced
+ * it, or drew it after applyHiddenTabsFromStorage gave up waiting. Cheap enough
+ * to call on every page change.
+ * @returns {boolean} whether the hidden state was applied to a new tab bar
+ */
+function ensureHiddenTabsWatched() {
+    const container = getTabsContainer();
+    if (!container || container === watchedTabsContainer) return false;
+    applyHiddenTabsFromStorage();
     return true;
 }
 
 function applyHiddenTabsFromStorage() {
     stopApplyingHiddenTabs();
 
-    if (applyHiddenTabsNow()) {
+    if (applyHiddenTabsNow({ persist: false })) {
         startWatchingSheetTabsForHiddenState();
         return;
     }
@@ -491,7 +512,7 @@ function applyHiddenTabsFromStorage() {
     hiddenTabsApplyTimer = setInterval(() => {
         hiddenTabsApplyAttempts += 1;
         const maxAttempts = CONFIG.MAX_HIDDEN_APPLY_ATTEMPTS || 40;
-        if (applyHiddenTabsNow() || hiddenTabsApplyAttempts >= maxAttempts) {
+        if (applyHiddenTabsNow({ persist: false }) || hiddenTabsApplyAttempts >= maxAttempts) {
             stopApplyingHiddenTabs();
             if (getSheetTabs().length > 0) {
                 startWatchingSheetTabsForHiddenState();
@@ -595,6 +616,7 @@ if (typeof module !== "undefined" && module.exports) {
         syncSheetTabsToHiddenSet,
         showAllExtensionHiddenSheetTabs,
         startWatchingSheetTabsForHiddenState,
+        ensureHiddenTabsWatched,
         applyHiddenTabsFromStorage,
         isAllSheetsButton,
         isOpenPopupKey,
@@ -688,7 +710,9 @@ function filterAndSortTabs(query, items, options = {}) {
         if (li.dataset) li.dataset.searchScore = String(score);
 
         const isHit = (blank || score > 0) && passesQuickFilter(li, quickFilter);
-        if (li.style) li.style.display = isHit ? "block" : "none";
+        // "" and not "block": an inline value would override the flex layout in
+        // popup.css, and long names would run under the star instead of ending in "…".
+        if (li.style) li.style.display = isHit ? "" : "none";
         li.classList?.remove?.("selected-tab");
 
         if (isHit) {
@@ -728,6 +752,9 @@ if (typeof module !== "undefined" && module.exports) {
 // throws "Extension context invalidated". Storage calls catch that, switch to
 // memory-only mode (the page keeps working, changes are not saved) and tell
 // onExtensionContextLost listeners so the popup can ask for a reload.
+//
+// If reading the saved data fails, the cache is empty but storage is not. Saving
+// from that cache would replace real data, so nothing is written until a reload.
 
 const extensionStorageCache = new Map();
 const extensionStorageListeners = new Set();
@@ -736,6 +763,9 @@ const pendingOwnWrites = new Map();
 const REMOVED = Symbol("removed");
 let storageChangeListenerAttached = false;
 let extensionContextLost = false;
+let storageReadFailed = false;
+let storageLoading = false;
+let storageLoaded = Promise.resolve();
 const contextLostListeners = new Set();
 
 function isChromeStorageAvailable() {
@@ -776,6 +806,21 @@ function logStorageError(action, key) {
 
 function isExtensionContextLost() {
     return extensionContextLost;
+}
+
+/** Whether saved data could not be read, so changes are kept in memory only. */
+function isStorageReadFailed() {
+    return storageReadFailed;
+}
+
+/** Whether saved data is still being read: an empty list may not be empty. */
+function isStorageLoading() {
+    return storageLoading;
+}
+
+/** Run a callback once the read started by hydrateExtensionStorage is over. */
+function onStorageLoaded(callback) {
+    return storageLoaded.then(callback);
 }
 
 /**
@@ -852,7 +897,7 @@ function storageSetItem(key, value) {
         // event, which is how this tab recognises (and ignores) its own writes.
         if (extensionStorageCache.get(key) === str) return;
         extensionStorageCache.set(key, str);
-        const sent = callChrome("write", key, () => {
+        const sent = !storageReadFailed && callChrome("write", key, () => {
             chrome.storage.local.set({ [key]: str }, () => logStorageError("write", key));
         });
         // onChanged fires asynchronously, so recording after the call is safe.
@@ -870,7 +915,7 @@ function storageRemoveItem(key) {
     if (isChromeStorageAvailable()) {
         if (!extensionStorageCache.has(key)) return;
         extensionStorageCache.delete(key);
-        const sent = callChrome("remove", key, () => {
+        const sent = !storageReadFailed && callChrome("remove", key, () => {
             chrome.storage.local.remove(key, () => logStorageError("remove", key));
         });
         if (sent) rememberOwnWrite(key, REMOVED);
@@ -1106,11 +1151,22 @@ function hydrateExtensionStorage() {
     }
 
     attachChromeStorageChangeListener();
-    return new Promise((resolve) => {
+    storageLoading = true;
+    storageLoaded = new Promise((resolve) => {
+        const finish = () => {
+            storageLoading = false;
+            resolve();
+        };
         const asked = callChrome("read", "*", () => {
             chrome.storage.local.get(null, (items) => {
-                logStorageError("read", "*");
-                Object.entries(items || {}).forEach(([key, value]) => {
+                if (chrome.runtime?.lastError || !items) {
+                    logStorageError("read", "*");
+                    // No migration or pruning either: both decide by what is stored.
+                    storageReadFailed = true;
+                    finish();
+                    return;
+                }
+                Object.entries(items).forEach(([key, value]) => {
                     const cached = toCachedValue(value);
                     // Do not clobber a value this tab already wrote before hydrate.
                     if (cached !== undefined && !extensionStorageCache.has(key)) {
@@ -1118,12 +1174,16 @@ function hydrateExtensionStorage() {
                     }
                 });
                 finishHydrate();
-                resolve();
+                finish();
             });
         });
         // Context already gone: run with defaults rather than never booting.
-        if (!asked) resolve();
+        if (!asked) {
+            storageReadFailed = true;
+            finish();
+        }
     });
+    return storageLoaded;
 }
 
 function scopedStorageKey(baseKey, spreadsheetId = getSpreadsheetId()) {
@@ -1303,6 +1363,9 @@ if (typeof module !== "undefined" && module.exports) {
         handleChromeStorageChanged,
         onExternalStorageChange,
         isExtensionContextLost,
+        isStorageReadFailed,
+        isStorageLoading,
+        onStorageLoaded,
         onExtensionContextLost,
         isLegacyPageStorageEntry,
         migratePageLocalStorage,
@@ -1331,6 +1394,7 @@ if (typeof module !== "undefined" && module.exports) {
 let popupSelectedIndex = 0;
 let allSheetsObserver = null;
 let allSheetsBindScheduled = null;
+let openWhenStorageLoads = false;
 
 function applyPopupTheme(popup, mode = getThemeMode()) {
   if (!popup) return;
@@ -1387,9 +1451,6 @@ function hidePopup(popup) {
     clearTimeout(popup._openTimer);
     popup._openTimer = null;
     if (typeof stopWatchingTabsForPopup === "function") stopWatchingTabsForPopup(popup);
-  }
-  if (typeof stopApplyingHiddenTabs === "function") {
-    stopApplyingHiddenTabs();
   }
 }
 
@@ -1467,7 +1528,29 @@ function loadPopupHtml(popup) {
     });
 }
 
+/**
+ * While saved data is still being read, remember the press and open the popup
+ * once it is there. Opened earlier, the popup would show empty lists, and a star
+ * or a tab switch would save over the favorites and history. A second press
+ * cancels, as it would close an open popup.
+ * @returns {boolean} true if the press was handled here
+ */
+function deferToggleUntilStorageLoads() {
+  if (typeof isStorageLoading !== "function" || !isStorageLoading()) return false;
+  openWhenStorageLoads = !openWhenStorageLoads;
+  if (openWhenStorageLoads) {
+    onStorageLoaded(() => {
+      if (!openWhenStorageLoads) return;
+      openWhenStorageLoads = false;
+      toggleSheetTabsPopup();
+    });
+  }
+  return true;
+}
+
 function toggleSheetTabsPopup() {
+  if (deferToggleUntilStorageLoads()) return false;
+
   let popup = getSheetTabPopup();
 
   if (!popup) {
@@ -1528,8 +1611,7 @@ function closePopupOnOutsidePress(popup, event) {
 }
 
 const ALL_SHEETS_FOCUS_HOLD_MS = 500;
-// Chrome delivers the click a few milliseconds after pointerdown, after setTimeout(0).
-// A zero-delay flag lets that click toggle the popup shut. Ignore the rest of the gesture.
+// A second press this soon is a double click and does not close the popup again.
 const ALL_SHEETS_CLICK_SUPPRESS_MS = 500;
 let searchFocusHoldCleanup = function stopSearchFocusHold() {};
 
@@ -1634,8 +1716,11 @@ function holdSearchInputFocus(popup, durationMs = ALL_SHEETS_FOCUS_HOLD_MS) {
 function bindAllSheetsButton(btn) {
   if (!btn || btn.dataset.popupBound === "true") return false;
 
-  // pointerdown is followed by mousedown, then a click on a later turn.
+  // One press arrives as pointerdown, mousedown and, on release, click. Only the
+  // first of them toggles. The click can come any time later (a long press, or a
+  // page busy drawing the list), so the press is remembered, not timed.
   let openedAt = 0;
+  let press = null; // type of the last press event whose click is still to come
 
   const onChromeEvent = (event) => {
     if (!event || (event.button != null && event.button !== 0)) return;
@@ -1649,17 +1734,20 @@ function bindAllSheetsButton(btn) {
     const sameGesture = Date.now() - openedAt < ALL_SHEETS_CLICK_SUPPRESS_MS;
     const isPrimaryPress = event.type === "pointerdown" || event.type === "mousedown";
     if (isPrimaryPress) {
-      if (sameGesture) return;
+      const continuesPress = event.type === "mousedown" && press === "pointerdown";
+      press = event.type;
+      if (continuesPress || sameGesture) return;
       openedAt = Date.now();
       if (toggleSheetTabsPopup()) holdSearchInputFocus(getSheetTabPopup());
       return;
     }
 
     // Enter/Space synthesizes a click with detail 0 and no preceding press.
-    const mouseClick = event.type === "click" && (event.detail || 0) > 0;
-    if (event.type === "click" && !(mouseClick && sameGesture) && toggleSheetTabsPopup()) {
-      holdSearchInputFocus(getSheetTabPopup());
-    }
+    if (event.type !== "click") return;
+    const mouseClick = (event.detail || 0) > 0;
+    const endsPress = mouseClick && (press !== null || sameGesture);
+    press = null;
+    if (!endsPress && toggleSheetTabsPopup()) holdSearchInputFocus(getSheetTabPopup());
   };
 
   ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((type) => {
@@ -1694,14 +1782,16 @@ function bindAllSheetsButtonsNow() {
 }
 
 /**
- * Run bindAllSheetsButtonsNow at most once per frame, however many mutation
- * batches Sheets produces in between.
+ * After Sheets changes the page, hook a new All Sheets button and hide tabs in a
+ * new tab bar. Runs at most once per frame, however many mutation batches Sheets
+ * produces in between.
  */
 function scheduleAllSheetsBind() {
   if (allSheetsBindScheduled != null) return false;
   const run = () => {
     allSheetsBindScheduled = null;
     bindAllSheetsButtonsNow();
+    if (typeof ensureHiddenTabsWatched === "function") ensureHiddenTabsWatched();
   };
   allSheetsBindScheduled = typeof requestAnimationFrame === "function"
     ? { type: "raf", id: requestAnimationFrame(run) }
@@ -2105,15 +2195,22 @@ function showPopupNotice(popup, message) {
 }
 
 const CONTEXT_LOST_NOTICE = "Search Tabs was updated. Reload this page to save your changes.";
+const READ_FAILED_NOTICE = "Your saved tabs could not be loaded. Reload this page; changes are not saved until then.";
 
 /**
  * After an extension update the old content script keeps running but can no
- * longer save. Tell the user while the popup is open.
+ * longer save; after a failed read it must not. Tell the user while the popup
+ * is open.
  * @returns {boolean} whether a notice was shown
  */
 function showContextLostNoticeIfNeeded(popup) {
-  if (typeof isExtensionContextLost !== "function" || !isExtensionContextLost()) return false;
-  return showPopupNotice(popup, CONTEXT_LOST_NOTICE);
+  if (typeof isExtensionContextLost === "function" && isExtensionContextLost()) {
+    return showPopupNotice(popup, CONTEXT_LOST_NOTICE);
+  }
+  if (typeof isStorageReadFailed === "function" && isStorageReadFailed()) {
+    return showPopupNotice(popup, READ_FAILED_NOTICE);
+  }
+  return false;
 }
 
 /**

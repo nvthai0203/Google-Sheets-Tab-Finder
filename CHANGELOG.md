@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Holding the mouse button on All Sheets for more than half a second no longer closes the popup on release. The same happened when a large spreadsheet was slow to draw the list.
+- Long tab names end in "…" again instead of running under the star.
+- Hidden tabs stay hidden when Sheets replaces its tab bar, or draws it late on a slow spreadsheet.
+- A tab bar that is only partly drawn no longer takes a tab off the hidden list.
+- Favorites, recent tabs and hidden tabs are no longer overwritten when the popup is used before saved data is loaded, or when loading fails. The popup waits for the data; if it cannot be read, it says so and saves nothing until the page is reloaded.
+
+### Development
+- Tests pass on a Windows checkout. `.gitattributes` keeps text files at LF.
+
 ## [3.7.0] - 2026-12-23
 
 ### Added

@@ -159,7 +159,7 @@ function testWhitespaceQueryKeepsAllFilterHits() {
 
   const allHits = search.filterAndSortTabs("   ", items, { quickFilter: "all" });
   assert.strictEqual(allHits.length, 3);
-  assert.ok(items.every((li) => li.style.display === "block"));
+  assert.ok(items.every((li) => li.style.display === ""));
 
   const visibleHits = search.filterAndSortTabs("", items, { quickFilter: "visible" });
   assert.strictEqual(visibleHits.length, 2);
@@ -392,7 +392,7 @@ function testHiddenStatsCountStorageOnlyTabs() {
   const secretLi = fakeLi({ name: "Secret", hidden: true, index: 1 });
   const openLi = fakeLi({ name: "Open", hidden: false, index: 0 });
   search.filterAndSortTabs("", [openLi, secretLi], { quickFilter: "hidden" });
-  assert.strictEqual(secretLi.style.display, "block");
+  assert.strictEqual(secretLi.style.display, "");
   assert.strictEqual(openLi.style.display, "none");
 }
 
@@ -403,7 +403,7 @@ function testBulkShowHiddenLeavesHiddenFilterEmptyWithoutReset() {
 
   // Before Show Hidden: Hidden filter shows only hidden rows.
   search.filterAndSortTabs("", [hidden, visible], { quickFilter: "hidden" });
-  assert.strictEqual(hidden.style.display, "block");
+  assert.strictEqual(hidden.style.display, "");
   assert.strictEqual(visible.style.display, "none");
 
   // After Show Hidden clears isHidden, staying on Hidden filter yields an empty list.
@@ -414,8 +414,8 @@ function testBulkShowHiddenLeavesHiddenFilterEmptyWithoutReset() {
 
   // Switching back to All (what Show Hidden now does) shows everything again.
   search.filterAndSortTabs("", [hidden, visible], { quickFilter: "all" });
-  assert.strictEqual(hidden.style.display, "block");
-  assert.strictEqual(visible.style.display, "block");
+  assert.strictEqual(hidden.style.display, "");
+  assert.strictEqual(visible.style.display, "");
 }
 
 function testHiddenApplyStopsAfterMaxAttempts() {

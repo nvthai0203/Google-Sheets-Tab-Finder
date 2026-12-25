@@ -1,5 +1,5 @@
 // Runs the shipped bundle against a small fake Sheets page and acts like a
-// user. Covers the bugs fixed in 3.6.2 and later features.
+// user. Covers the bugs fixed since 3.6.2 and later features.
 const test = require("node:test");
 const assert = require("assert");
 const fs = require("fs");
@@ -9,6 +9,7 @@ const { createDom } = require("./helpers/mini-dom.js");
 const BUNDLE = fs.readFileSync(path.join(__dirname, "../src/content/content.bundle.js"), "utf8");
 const HIDDEN_KEY = "gstf:hiddenTabs:SHEET_A";
 const FAVORITE_KEY = "gstf:favoriteTabs:SHEET_A";
+const HISTORY_KEY = "gstf:historyTabs:SHEET_A";
 // Same delay as CONFIG.STATS_UPDATE_DEBOUNCE, which delays list updates.
 const LIST_UPDATE_MS = 200;
 
@@ -22,7 +23,15 @@ async function wait(ms = 0) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function openSheets({ tabs = ["A", "B", "C"], active = "A", hidden = [], favorites = null } = {}) {
+/**
+ * @param {object} [options]
+ * @param {(chrome: object) => void} [options.beforeRun] change the fake chrome API
+ * @param {[RegExp, string][]} [options.patches] shorten delays in the bundle
+ */
+async function openSheets({
+  tabs = ["A", "B", "C"], active = "A", hidden = [], favorites = null, history = null,
+  beforeRun = null, patches = [],
+} = {}) {
   const dom = createDom();
   const { document, window, Event } = dom;
 
@@ -50,13 +59,14 @@ async function openSheets({ tabs = ["A", "B", "C"], active = "A", hidden = [], f
   };
   const renderBar = (names, activeName) => {
     strip.replaceChildren(...names.map(makeTab));
-    setActive(tabNamed(activeName));
+    if (activeName) setActive(tabNamed(activeName));
   };
   const tabNamed = (name) => strip.children.find((tab) => tab.textContent === name);
   renderBar(tabs, active);
 
   const store = { [HIDDEN_KEY]: JSON.stringify(hidden) };
   if (favorites) store[FAVORITE_KEY] = JSON.stringify(favorites);
+  if (history) store[HISTORY_KEY] = JSON.stringify(history);
   const storageListeners = [];
   const chrome = {
     runtime: { getManifest: () => ({ version: "0.0.0" }) },
@@ -79,12 +89,20 @@ async function openSheets({ tabs = ["A", "B", "C"], active = "A", hidden = [], f
     },
   };
 
+  beforeRun?.(chrome);
+  const code = patches.reduce((text, [pattern, value]) => {
+    assert.match(text, pattern);
+    return text.replace(pattern, value);
+  }, BUNDLE);
+  // The page's clock, so a test can hold the mouse button without waiting.
+  const clock = { offset: 0, now: () => Date.now() + clock.offset };
+
   const run = new Function(
     "window", "document", "chrome", "location", "localStorage", "navigator",
-    "MutationObserver", "Event", "MouseEvent", BUNDLE
+    "MutationObserver", "Event", "MouseEvent", "Date", code
   );
   run(window, document, chrome, { pathname: "/spreadsheets/d/SHEET_A/edit" }, undefined,
-    { platform: "Win32" }, dom.MutationObserver, Event, Event);
+    { platform: "Win32" }, dom.MutationObserver, Event, Event, clock);
   await wait();
 
   const seenByPage = [];
@@ -98,7 +116,7 @@ async function openSheets({ tabs = ["A", "B", "C"], active = "A", hidden = [], f
   const rows = () => document.querySelectorAll("#tabList li").filter((li) => li.style.display !== "none");
 
   return {
-    document, Event, chrome, clicked, seenByPage, press, $, rows, renderBar, tabNamed, setActive, makeTab, strip,
+    window, bar, store, clock, document, Event, chrome, clicked, seenByPage, press, $, rows, renderBar, tabNamed, setActive, makeTab, strip,
     rowNames: () => rows().map((li) => li.dataset.tabName + (li.dataset.isHidden === "true" ? "(h)" : "")),
     row: (name) => rows().find((li) => li.dataset.tabName === name),
     visibleTabs: () => strip.children.filter((tab) => tab.style.display !== "none").map((tab) => tab.textContent),
@@ -398,4 +416,207 @@ test("equally good matches keep the sheet order whatever was typed before", asyn
   assert.deepStrictEqual(s.rowNames(), ["R are", "Are"]);
   s.search("re");
   assert.deepStrictEqual(s.rowNames(), ["Are", "R are"]);
+});
+
+// ---- All Sheets: a long press ----------------------------------------------------
+
+/** Let the page finish loading, without the 3 s delay before the All Sheets hook. */
+const FAST_BOOT = [/INIT_DELAY: \d+/, "INIT_DELAY: 0"];
+// scheduleAllSheetsBind waits 16 ms where requestAnimationFrame is missing.
+const NEXT_FRAME_MS = 16;
+
+async function finishLoading(s) {
+  s.window.run({ type: "load" }, false);
+  await wait();
+}
+
+async function withAllSheetsButton() {
+  const s = await openSheets({ patches: [FAST_BOOT] });
+  const button = s.document.createElement("div");
+  button.className = "docs-sheet-menu-button";
+  button.setAttribute("aria-label", "All sheets");
+  s.bar.appendChild(button);
+  await finishLoading(s);
+  const fire = (type, detail = 0) => button.dispatchEvent(new s.Event(type, { bubbles: true, button: 0, detail }));
+  const click = async (holdMs) => {
+    fire("pointerdown");
+    fire("mousedown");
+    await wait();
+    s.clock.offset += holdMs;
+    fire("pointerup");
+    fire("mouseup");
+    fire("click", 1);
+    await wait();
+  };
+  return { s, fire, click };
+}
+
+for (const holdMs of [50, 700, 5000]) {
+  test(`All Sheets held for ${holdMs} ms opens the popup, and the next click closes it`, async () => {
+    const { s, click } = await withAllSheetsButton();
+    await click(holdMs);
+    assert.strictEqual(s.isOpen(), true, "releasing the button must not close it");
+    s.clock.offset += 1000;
+    await click(holdMs);
+    assert.strictEqual(s.isOpen(), false);
+  });
+}
+
+test("a press on All Sheets released elsewhere does not swallow the next one", async () => {
+  const { s, fire, click } = await withAllSheetsButton();
+  fire("pointerdown");
+  fire("mousedown");
+  await wait();
+  assert.strictEqual(s.isOpen(), true);
+  s.clock.offset += 1000;
+  await click(50);
+  assert.strictEqual(s.isOpen(), false);
+});
+
+// ---- Long tab names --------------------------------------------------------------
+
+test("listed rows leave their layout to the stylesheet", async () => {
+  const s = await openSheets();
+  await s.open();
+  s.search("b");
+  s.search("");
+  // An inline "block" would beat this rule, and long names would not get an ellipsis.
+  assert.deepStrictEqual(s.rows().map((li) => li.style.display), ["", "", ""]);
+  const css = fs.readFileSync(path.join(__dirname, "../src/styles/popup.css"), "utf8");
+  assert.match(css, /#sheetTabPopup \.tab-item \{\s*display: flex;/);
+});
+
+// ---- Hidden tabs when the tab bar changes ------------------------------------------
+
+test("hidden tabs stay hidden when Sheets replaces the tab strip", async () => {
+  const s = await openSheets({ hidden: ["B"], patches: [FAST_BOOT] });
+  await finishLoading(s);
+  const shown = (strip) => strip.children.filter((tab) => tab.style.display !== "none").map((tab) => tab.textContent);
+
+  const strip = s.document.createElement("div");
+  strip.append(...["A", "B", "C"].map(s.makeTab));
+  strip.children[0].classList.add("docs-sheet-active-tab");
+  s.strip.remove();
+  s.bar.appendChild(strip);
+  await wait(NEXT_FRAME_MS);
+  assert.deepStrictEqual(shown(strip), ["A", "C"]);
+
+  // The new strip is watched as well.
+  strip.appendChild(s.makeTab("B"));
+  await wait();
+  assert.deepStrictEqual(shown(strip), ["A", "C"]);
+});
+
+test("tabs are hidden even if the tab bar appears after the retries ran out", async () => {
+  const s = await openSheets({
+    tabs: [], active: null, hidden: ["B"],
+    patches: [FAST_BOOT, [/RETRY_INTERVAL: \d+/, "RETRY_INTERVAL: 1"], [/MAX_HIDDEN_APPLY_ATTEMPTS: \d+/, "MAX_HIDDEN_APPLY_ATTEMPTS: 1"]],
+  });
+  await finishLoading(s);
+  await wait(NEXT_FRAME_MS);
+  s.renderBar(["A", "B", "C"], "A");
+  await wait(NEXT_FRAME_MS);
+  assert.deepStrictEqual(s.visibleTabs(), ["A", "C"]);
+});
+
+test("closing the popup does not stop waiting for the tab bar", async () => {
+  // No load event: only the retry timer can find the bar here.
+  const s = await openSheets({
+    tabs: [], active: null, hidden: ["B"],
+    patches: [[/RETRY_INTERVAL: \d+/, "RETRY_INTERVAL: 20"]],
+  });
+  await s.open();
+  s.ctrlS();
+  assert.strictEqual(s.isOpen(), false);
+  s.renderBar(["A", "B", "C"], "A");
+  await wait(40);
+  assert.deepStrictEqual(s.visibleTabs(), ["A", "C"]);
+});
+
+test("a tab bar drawn in steps does not take tabs off the hidden list", async () => {
+  const s = await openSheets({ hidden: ["B"] });
+  s.renderBar(["B"], null);
+  await wait();
+  assert.deepStrictEqual(s.visibleTabs(), ["B"], "one tab always stays visible");
+  assert.deepStrictEqual(s.hidden(), ["B"]);
+
+  s.strip.append(s.makeTab("A"), s.makeTab("C"));
+  await wait();
+  assert.deepStrictEqual(s.visibleTabs(), ["A", "C"]);
+  assert.deepStrictEqual(s.hidden(), ["B"]);
+});
+
+test("a change in another window does not take tabs off the hidden list", async () => {
+  const s = await openSheets({ tabs: ["B"], active: null });
+  s.chrome.storage.local.set({ [HIDDEN_KEY]: '["B"]' });
+  await wait();
+  assert.deepStrictEqual(s.visibleTabs(), ["B"]);
+  assert.deepStrictEqual(s.hidden(), ["B"]);
+});
+
+// ---- Saved data that is not loaded -------------------------------------------------
+
+test("the popup waits for saved data, so favorites and history are not overwritten", async () => {
+  let load;
+  const s = await openSheets({
+    favorites: ["B", "C"], history: ["C", "B"],
+    beforeRun: ({ storage }) => {
+      const get = storage.local.get;
+      storage.local.get = (keys, cb) => {
+        load = () => get(keys, cb);
+      };
+    },
+  });
+  s.ctrlS();
+  await wait();
+  assert.strictEqual(s.isOpen(), false);
+
+  load();
+  await wait();
+  assert.strictEqual(s.isOpen(), true, "the press is not lost");
+  s.star("A").click();
+  s.row("B").click();
+  assert.deepStrictEqual(s.favorites(), ["B", "C", "A"]);
+  assert.deepStrictEqual(JSON.parse(s.store[HISTORY_KEY]), ["B", "C"]);
+});
+
+test("a second press while saved data loads cancels the first", async () => {
+  let load;
+  const s = await openSheets({
+    beforeRun: ({ storage }) => {
+      const get = storage.local.get;
+      storage.local.get = (keys, cb) => {
+        load = () => get(keys, cb);
+      };
+    },
+  });
+  s.ctrlS();
+  s.ctrlS();
+  load();
+  await wait();
+  assert.strictEqual(s.isOpen(), false);
+});
+
+test("nothing is saved over data that could not be read", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const s = await openSheets({
+    hidden: ["B"], favorites: ["B", "C"], history: ["C", "B"],
+    beforeRun: ({ runtime, storage }) => {
+      storage.local.get = (_keys, cb) => {
+        runtime.lastError = { message: "IO error" };
+        cb(undefined);
+        delete runtime.lastError;
+      };
+    },
+  });
+  const before = { ...s.store };
+  await s.open();
+  assert.match(s.$("#undoMessage").textContent, /could not be loaded/);
+
+  s.star("A").click();
+  assert.strictEqual(s.star("A").textContent, "★", "the page still works from memory");
+  s.$("#hideAllTabs").click();
+  s.$("#showAllTabs").click();
+  s.row("C").click();
+  assert.deepStrictEqual(s.store, before);
 });

@@ -131,15 +131,22 @@ function showPopupNotice(popup, message) {
 }
 
 const CONTEXT_LOST_NOTICE = "Search Tabs was updated. Reload this page to save your changes.";
+const READ_FAILED_NOTICE = "Your saved tabs could not be loaded. Reload this page; changes are not saved until then.";
 
 /**
  * After an extension update the old content script keeps running but can no
- * longer save. Tell the user while the popup is open.
+ * longer save; after a failed read it must not. Tell the user while the popup
+ * is open.
  * @returns {boolean} whether a notice was shown
  */
 function showContextLostNoticeIfNeeded(popup) {
-  if (typeof isExtensionContextLost !== "function" || !isExtensionContextLost()) return false;
-  return showPopupNotice(popup, CONTEXT_LOST_NOTICE);
+  if (typeof isExtensionContextLost === "function" && isExtensionContextLost()) {
+    return showPopupNotice(popup, CONTEXT_LOST_NOTICE);
+  }
+  if (typeof isStorageReadFailed === "function" && isStorageReadFailed()) {
+    return showPopupNotice(popup, READ_FAILED_NOTICE);
+  }
+  return false;
 }
 
 /**
